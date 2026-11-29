@@ -47,7 +47,9 @@ export class Player implements vscode.Disposable {
       courseId: data.meta.courseId || '',
       title: data.meta.title,
       durationMs: data.meta.duration_ms || 0,
-      screenStartMs: data.media?.screen?.start_time_ms
+      screenStartMs: data.media?.screen?.start_time_ms,
+      audioOffsetMs: (data.media?.screen?.start_time_ms ?? 0) - (data.media?.audio?.start_time_ms ?? data.media?.screen?.start_time_ms ?? 0),
+      webcamOffsetMs: (data.media?.screen?.start_time_ms ?? 0) - (data.media?.webcam?.start_time_ms ?? data.media?.screen?.start_time_ms ?? 0),
     };
     this.session.currentTimeMs = this.session.lessonMeta.screenStartMs || 0;
 

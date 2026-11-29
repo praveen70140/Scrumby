@@ -1,14 +1,11 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import { ScrimEvent } from '@scrimba-clone/shared';
 import { ScrimSession } from '../core/ScrimSession';
-import { AudioCapture } from './AudioCapture';
-import { WebcamCapture } from './WebcamCapture';
 import { ScreenCapture } from './ScreenCapture';
 import { EventCapture } from './EventCapture';
 import { ScrimWriter } from './ScrimWriter';
-import { FfmpegWrapper } from '../utils/FfmpegWrapper';
+import { StateHydrator } from '../player/StateHydrator';
 
 /**
  * Recorder orchestrates a complete recording session:
@@ -17,14 +14,13 @@ import { FfmpegWrapper } from '../utils/FfmpegWrapper';
  *   stop() → finalizes all streams and writes lesson.scrim + media files
  */
 export class Recorder {
-  private audioCapture = new AudioCapture();
-  private webcamCapture = new WebcamCapture();
   private screenCapture = new ScreenCapture();
   private eventCapture: EventCapture;
   private session: ScrimSession;
   private lessonDir: string;
   private statusBar: vscode.StatusBarItem;
   private ticker: NodeJS.Timeout | undefined;
+  private stopping = false;
 
   constructor(session: ScrimSession, lessonDir: string) {
     this.session = session;
@@ -64,40 +60,10 @@ export class Recorder {
     
     await readDirRecursive(starterDir, starterDir);
 
-    // Start all media captures
-    const audioDevice = (await FfmpegWrapper.detectAudioDevices())[0];
-    const videoDevice = (await FfmpegWrapper.detectVideoDevices())[0];
-
-    if (audioDevice) {
-      try {
-        await this.audioCapture.start(this.lessonDir, audioDevice.path);
-        (this as any).audioStarted = true;
-        (this as any).audioStartMs = Date.now();
-      } catch (e: any) {
-        console.warn('[Recorder] Audio capture failed (no mic?):', e?.message ?? e);
-      }
-    } else {
-      console.warn('[Recorder] No audio input device found; skipping audio capture.');
-    }
-
-    if (videoDevice) {
-      try {
-        await this.webcamCapture.start(this.lessonDir, videoDevice.path);
-        (this as any).webcamStarted = true;
-        (this as any).webcamStartMs = Date.now();
-      } catch (e: any) {
-        console.warn('[Recorder] Webcam capture failed (no camera?):', e?.message ?? e);
-      }
-    } else {
-      console.warn('[Recorder] No video input device found; skipping webcam capture.');
-    }
-
-    // screenCapture will block until browser starts, but we don't await it here so other things start
-    this.screenCapture.start(this.lessonDir).then(screenStartMs => {
-      (this as any).screenStarted = true;
-      (this as any).screenStartMs = screenStartMs;
-    }).catch(e => {
-      console.warn('[Recorder] Screen capture failed:', e.message);
+    // The browser owns the microphone and camera as well as their previews.
+    // Do not await the picker: code events can be captured while it is open.
+    void this.screenCapture.start(this.lessonDir).catch(error => {
+      if (!this.stopping) vscode.window.showErrorMessage('Browser capture failed: ' + error.message);
     });
 
     // Start VS Code event capture
@@ -134,28 +100,24 @@ export class Recorder {
     }
     this.statusBar.text = '🟡 Processing...';
 
-    // Stop all captures
-    await Promise.all([
-      this.audioCapture.stop().catch(e => console.warn('[Recorder] Audio stop error:', e.message)),
-      this.webcamCapture.stop().catch(e => console.warn('[Recorder] Webcam stop error:', e.message)),
-      this.screenCapture.stop().catch(e => console.warn('[Recorder] Screen stop error:', e.message)),
-      this.eventCapture.stop(),
-    ]);
-
-    const allEvents = this.session.recordedEvents;
-    console.log(`[Recorder] stop(): captured ${allEvents.length} events, duration=${this.session.recordingElapsedMs}ms`);
-
-    // Write the .scrim file
-    const screenStart = (this as any).screenStartMs || this.session.recordingStartMs;
-    const shiftMs = this.session.recordingStartMs - screenStart;
-    
-    for (const event of allEvents) {
-      event.t += shiftMs;
+    this.stopping = true;
+    try {
+      // The browser flushes all three recorders before files are finalized.
+      await this.screenCapture.stop();
+    } finally {
+      await this.eventCapture.stop();
+      this.session.isRecording = false;
     }
-    
-    const duration = Date.now() - screenStart;
-    this.session.isRecording = false;
-    const starterFiles = this.initialFiles;
+    const screenStart = this.screenCapture.startTimeMs;
+    if (!screenStart) throw new Error('No screen recording was started.');
+    const duration = this.screenCapture.durationMs;
+    const shiftMs = this.session.recordingStartMs - screenStart;
+    const allEvents = this.session.recordedEvents
+      .map(event => ({ ...event, t: event.t + shiftMs }))
+      .filter(event => event.t >= 0 && event.t <= duration);
+    // Edits made while the browser picker was open belong in the initial state.
+    const starterFiles = StateHydrator.hydrate(this.initialFiles,
+      this.session.recordedEvents.filter(event => event.t + shiftMs < 0), Infinity);
 
     const lessonId = this.session.lessonMeta?.id || path.basename(this.lessonDir) || 'unknown';
     const lessonTitle = this.session.lessonMeta?.title || lessonId;
@@ -173,9 +135,9 @@ export class Recorder {
       },
       workspace: { files: starterFiles },
       media: {
-        ...((this as any).audioStarted ? { audio: { file: 'audio.ogg', duration_ms: duration, start_time_ms: (this as any).audioStartMs } } : {}),
-        ...((this as any).webcamStarted ? { webcam: { file: 'webcam.mp4', duration_ms: duration, start_time_ms: (this as any).webcamStartMs } } : {}),
-        ...((this as any).screenStarted ? { screen: { file: 'screen.webm', duration_ms: duration, start_time_ms: (this as any).screenStartMs } } : {}),
+        ...(this.screenCapture.hasAudio ? { audio: { file: 'audio.ogg', duration_ms: duration, start_time_ms: screenStart } } : {}),
+        ...(this.screenCapture.hasVideo ? { webcam: { file: 'webcam.mp4', duration_ms: duration, start_time_ms: screenStart } } : {}),
+        screen: { file: 'screen.mp4', duration_ms: duration, start_time_ms: screenStart },
       },
       events: allEvents,
     });
@@ -183,7 +145,7 @@ export class Recorder {
     this.statusBar.text = '🟢 Done';
     setTimeout(() => this.statusBar.hide(), 3000);
 
-    if ((this as any).screenStarted) {
+    if (screenStart) {
       const webmPath = path.join(this.lessonDir, 'screen.webm');
       const mp4Path = path.join(this.lessonDir, 'screen.mp4');
       const { FfmpegConverter } = require('../utils/FfmpegConverter');
@@ -195,8 +157,8 @@ export class Recorder {
     return {
       durationMs: duration,
       eventCount: allEvents.length,
-      hasAudio: !!(this as any).audioStarted,
-      hasScreen: !!(this as any).screenStarted
+      hasAudio: this.screenCapture.hasAudio,
+      hasScreen: true
     };
   }
 

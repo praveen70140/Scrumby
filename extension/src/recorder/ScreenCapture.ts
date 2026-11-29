@@ -3,178 +3,162 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as http from 'http';
 import { execFile } from 'child_process';
-import * as util from 'util';
+import { promisify } from 'util';
+import { finished } from 'stream/promises';
+import { capturePage } from './CapturePage';
 
-const execFilePromise = util.promisify(execFile);
+const run = promisify(execFile);
+type MediaKind = 'screen' | 'webcam' | 'audio';
 
+/** Owns browser capture, uploads, and final media conversion. */
 export class ScreenCapture {
-  private server: http.Server | undefined;
-  private writeStream: fs.WriteStream | undefined;
-  private writeStreamPath: string | undefined;
-  private isRecordingState: boolean = false;
+  private server?: http.Server;
+  private streams = new Map<MediaKind, fs.WriteStream>();
+  private controls = new Set<http.ServerResponse>();
+  private startedAt?: number;
+  private stoppedAt?: number;
+  private captureFinished = false;
+  private captureError?: Error;
+  private resolveFinished?: () => void;
+  private rejectStart?: (error: Error) => void;
+  private finishedPromise?: Promise<void>;
+  private stopPromise?: Promise<void>;
+  private preparing?: Promise<void>;
+  private outputDir = '';
+  private stopping = false;
+  public hasAudio = false;
+  public hasVideo = false;
+
+  public get startTimeMs(): number | undefined { return this.startedAt; }
+  public get durationMs(): number { return this.startedAt ? (this.stoppedAt ?? Date.now()) - this.startedAt : 0; }
+  public get isRecording(): boolean { return !!this.startedAt && !this.captureFinished; }
 
   public async start(outputDir: string): Promise<number> {
-    const outputPath = path.join(outputDir, 'screen.webm');
-    this.writeStreamPath = outputPath;
-    this.writeStream = fs.createWriteStream(outputPath);
-
+    this.outputDir = outputDir;
+    // A new take must not inherit media from a previous recording.
+    this.preparing = Promise.all(['lesson.scrim', 'screen.webm', 'screen.mp4', 'webcam.webm', 'webcam.mp4', 'audio.webm', 'audio.ogg']
+      .map(file => fs.promises.rm(path.join(outputDir, file), { force: true }))).then(() => {});
+    await this.preparing;
+    if (this.stopping) throw new Error('Browser capture was cancelled.');
+    this.finishedPromise = new Promise(resolve => { this.resolveFinished = resolve; });
     return new Promise<number>((resolve, reject) => {
+      this.rejectStart = reject;
       this.server = http.createServer((req, res) => {
-        // CORS just in case
-        res.setHeader('Access-Control-Allow-Origin', '*');
-
-        if (req.method === 'GET' && req.url === '/') {
-          res.writeHead(200, { 'Content-Type': 'text/html' });
-          res.end(this.getHtml());
-        } else if (req.method === 'POST' && req.url === '/chunk') {
-          req.on('data', (chunk) => {
-            if (this.writeStream) {
-              this.writeStream.write(chunk);
-            }
-          });
-          req.on('end', () => {
-            res.writeHead(200);
-            res.end('ok');
-          });
-        } else if (req.method === 'POST' && req.url === '/stop') {
-          res.writeHead(200);
-          res.end('ok');
-          // Browser explicitly stopped recording
-          vscode.commands.executeCommand('scrim.stopRecording');
-        } else if (req.method === 'POST' && req.url === '/started') {
-          res.writeHead(200);
-          res.end('ok');
-          // Now resolve the promise because stream actually started!
-          this.isRecordingState = true;
-          resolve(Date.now());
-        }
+        void this.handleRequest(req, res, resolve).catch(error => {
+          this.captureError = error;
+          if (!res.headersSent) res.writeHead(500);
+          res.end('Capture failed');
+        });
       });
-
       this.server.on('error', reject);
-
       this.server.listen(0, '127.0.0.1', () => {
         const address = this.server!.address();
-        const port = address && typeof address === 'object' ? address.port : 0;
-        // Open the local server in the user's default browser (Chrome/Firefox)
-        vscode.env.openExternal(vscode.Uri.parse(`http://127.0.0.1:${port}/`));
+        if (!address || typeof address === 'string') return;
+        void Promise.resolve(vscode.env.openExternal(vscode.Uri.parse('http://127.0.0.1:' + address.port + '/')))
+          .then(opened => { if (!opened) reject(new Error('Could not open the recorder in your browser.')); }, reject);
       });
     });
   }
 
-  public async stop(): Promise<void> {
-    this.isRecordingState = false;
-    
-    // Allow pending queued chunks to finish uploading
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    
-    if (this.writeStream) {
-      this.writeStream.end();
-      this.writeStream = undefined;
-
-      // Fix WebM metadata (missing duration/index due to streaming chunks)
-      try {
-        if (this.writeStreamPath) {
-          const file = this.writeStreamPath;
-          const fixedFile = path.join(
-            path.dirname(file),
-            `${path.basename(file, '.webm')}_fixed.webm`
-          );
-          await execFilePromise('ffmpeg', ['-y', '-i', file, '-c', 'copy', fixedFile]);
-          fs.renameSync(fixedFile, file);
-          console.log('Fixed WebM metadata successfully');
-        }
-      } catch (err: any) {
-        console.warn('Failed to fix WebM metadata:', err.message);
-        vscode.window.showErrorMessage('Failed to finalize screen recording. The video file may be corrupted.');
+  private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse, resolveStart: (time: number) => void): Promise<void> {
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(capturePage());
+    } else if (req.method === 'GET' && req.url === '/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(': connected\n\n');
+      this.controls.add(res);
+      req.on('close', () => this.controls.delete(res));
+      if (this.stopping) res.write('event: stop\ndata: {}\n\n');
+    } else if (req.method === 'POST' && req.url?.startsWith('/chunk/')) {
+      const kind = req.url.slice('/chunk/'.length) as MediaKind;
+      if (!['screen', 'webcam', 'audio'].includes(kind) || this.captureFinished) {
+        res.writeHead(409); res.end('Invalid capture stream'); return;
       }
+      let stream = this.streams.get(kind);
+      if (!stream) {
+        stream = fs.createWriteStream(path.join(this.outputDir, kind + '.webm'));
+        stream.on('error', error => { this.captureError = error; });
+        this.streams.set(kind, stream);
+      }
+      for await (const chunk of req) {
+        await new Promise<void>((resolve, reject) => stream!.write(chunk, error => error ? reject(error) : resolve()));
+      }
+      res.end('ok');
+    } else if (req.method === 'POST' && req.url === '/started') {
+      if (this.stopping || this.startedAt) { res.writeHead(409); res.end('Capture unavailable'); return; }
+      this.startedAt = Date.now();
+      resolveStart(this.startedAt);
+      res.end('ok');
+    } else if (req.method === 'POST' && req.url === '/finished') {
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk.toString();
+        if (body.length > 4096) { res.writeHead(413); res.end(); return; }
+      }
+      const result = JSON.parse(body);
+      this.hasAudio = result.audio === true;
+      this.hasVideo = result.video === true;
+      if (result.error) this.captureError = new Error(String(result.error));
+      this.stoppedAt = this.startedAt && Number.isFinite(result.durationMs) && result.durationMs >= 0
+        ? this.startedAt + result.durationMs : Date.now();
+      this.captureFinished = true;
+      this.resolveFinished?.();
+      res.end('ok');
+      // Every recorder's final chunk has arrived before this request.
+      if (!this.stopping) void vscode.commands.executeCommand('scrim.stopRecording');
+    } else {
+      res.writeHead(404); res.end('Not found');
     }
-    
-    if (this.server) {
-      this.server.close();
+  }
+
+  public stop(): Promise<void> {
+    this.stopPromise ??= this.finalize();
+    return this.stopPromise;
+  }
+
+  private async finalize(): Promise<void> {
+    this.stopping = true;
+    try {
+      await this.preparing;
+      if (!this.captureFinished && (this.startedAt || this.controls.size)) {
+        for (const res of this.controls) res.write('event: stop\ndata: {}\n\n');
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            this.finishedPromise,
+            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The browser did not finish uploading. Keep the recorder window open until saving finishes.')), 20000); }),
+          ]);
+        } finally { clearTimeout(timer); }
+      }
+      for (const stream of this.streams.values()) {
+        const completion = finished(stream);
+        stream.end();
+        await completion;
+      }
+      if (this.captureError) throw this.captureError;
+      if (!this.startedAt) return;
+      if (!this.streams.has('screen')) throw new Error('No screen recording was received.');
+
+      const screenPath = path.join(this.outputDir, 'screen.webm');
+      const fixedPath = path.join(this.outputDir, 'screen_fixed.webm');
+      await run('ffmpeg', ['-y', '-i', screenPath, '-c', 'copy', fixedPath]);
+      await fs.promises.rename(fixedPath, screenPath);
+      if (this.hasAudio) {
+        await run('ffmpeg', ['-y', '-i', path.join(this.outputDir, 'audio.webm'), '-vn', '-c:a', 'libopus', path.join(this.outputDir, 'audio.ogg')]);
+      }
+      if (this.hasVideo) {
+        await run('ffmpeg', ['-y', '-i', path.join(this.outputDir, 'webcam.webm'), '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'fast', '-movflags', '+faststart', path.join(this.outputDir, 'webcam.mp4')]);
+      }
+      for (const file of ['audio.webm', 'webcam.webm']) await fs.promises.rm(path.join(this.outputDir, file), { force: true });
+    } finally {
+      this.rejectStart?.(new Error('Browser capture stopped before it started.'));
+      for (const stream of this.streams.values()) if (!stream.closed) stream.destroy();
+      for (const res of this.controls) res.end();
+      this.controls.clear();
+      this.server?.close();
+      this.server?.closeIdleConnections();
       this.server = undefined;
     }
-  }
-
-  public get isRecording(): boolean {
-    return this.isRecordingState;
-  }
-
-  private getHtml(): string {
-    return `
-      <!DOCTYPE html>
-      <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <title>Scrimba Clone - Screen Recorder</title>
-        <style>
-          body { background: #1e1e1e; color: #d4d4d4; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif; margin: 0; }
-          button { background: #0e639c; color: white; border: none; padding: 15px 30px; font-size: 18px; border-radius: 5px; cursor: pointer; margin-top: 20px; }
-          button:hover { background: #1177bb; }
-          #status { margin-top: 20px; font-size: 16px; color: #4ec9b0; }
-        </style>
-      </head>
-      <body>
-        <h1>Scrimba Screen Recorder</h1>
-        <p>Because VS Code blocks screen recording on Wayland, we use your browser!</p>
-        <button id="startBtn">Start Recording</button>
-        <div id="status"></div>
-
-        <script>
-          const btn = document.getElementById('startBtn');
-          const status = document.getElementById('status');
-          let mediaRecorder;
-          let uploadQueue = Promise.resolve();
-
-          btn.addEventListener('click', async () => {
-            try {
-              const stream = await navigator.mediaDevices.getDisplayMedia({ 
-                video: { frameRate: 30 },
-                audio: false
-              });
-
-              mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
-
-              mediaRecorder.ondataavailable = (e) => {
-                if (e.data.size > 0) {
-                  uploadQueue = uploadQueue.then(() => 
-                    fetch('/chunk', {
-                      method: 'POST',
-                      body: e.data
-                    })
-                  ).catch(err => console.error('Failed to send chunk:', err));
-                }
-              };
-
-              mediaRecorder.onstop = () => {
-                // Ensure all uploads finish before we consider it stopped
-                uploadQueue.then(async () => {
-                  try { await fetch('/stop', { method: 'POST' }); } catch(e) {}
-                  status.innerText = "Recording stopped. You can close this tab.";
-                  btn.style.display = 'block';
-                });
-                stream.getTracks().forEach(t => t.stop());
-              };
-
-              // Capture a chunk every 1 second
-              mediaRecorder.start(1000);
-              fetch('/started', { method: 'POST' }).catch(err => console.error(err));
-              
-              btn.style.display = 'none';
-              status.innerText = "Recording... Please minimize this window and return to VS Code.";
-              
-              // Automatically stop if the user stops sharing via the browser UI
-              stream.getVideoTracks()[0].onended = () => {
-                if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-              };
-
-            } catch (err) {
-              status.innerText = 'Error: ' + err.toString();
-              status.style.color = '#f48771';
-            }
-          });
-        </script>
-      </body>
-      </html>
-    `;
   }
 }

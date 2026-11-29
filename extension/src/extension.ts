@@ -539,13 +539,19 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand('scrim.stopRecording', async () => {
       if (!session.isRecording || !recorder) return;
-      vscode.commands.executeCommand('setContext', 'scrim.isRecording', false);
-      const summary = await recorder.stop();
-      recorder.dispose();
+      const activeRecorder = recorder;
       recorder = undefined;
-      const durationStr = ScrimSession.formatTime(summary.durationMs);
-      vscode.window.showInformationMessage(`✅ Recording saved! Duration: ${durationStr} | ${summary.eventCount} code events | Audio: ${summary.hasAudio?'✓':'✗'} | Screen: ${summary.hasScreen?'✓':'✗'}`);
-      myCoursesProvider.refresh();
+      vscode.commands.executeCommand('setContext', 'scrim.isRecording', false);
+      try {
+        const summary = await activeRecorder.stop();
+        const durationStr = ScrimSession.formatTime(summary.durationMs);
+        vscode.window.showInformationMessage(`✅ Recording saved! Duration: ${durationStr} | ${summary.eventCount} code events | Audio: ${summary.hasAudio?'✓':'✗'} | Screen: ${summary.hasScreen?'✓':'✗'}`);
+        myCoursesProvider.refresh();
+      } catch (error: any) {
+        vscode.window.showErrorMessage('Recording could not be saved: ' + error.message);
+      } finally {
+        activeRecorder.dispose();
+      }
     }),
 
     vscode.commands.registerCommand('scrim.markChapter', async () => {

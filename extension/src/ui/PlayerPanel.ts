@@ -287,9 +287,10 @@ export class PlayerPanel {
           let isDragging = false;
 
           function updateSync() {
-            const absSec = (startTimeMs / 1000) + vid.currentTime;
-            if (Math.abs(webcam.currentTime - absSec) > 0.5) webcam.currentTime = absSec;
-            if (Math.abs(audio.currentTime - absSec) > 0.5) audio.currentTime = absSec;
+            const webcamSec = Math.max(0, vid.currentTime + ${this.session.lessonMeta.webcamOffsetMs ?? 0} / 1000);
+            const audioSec = Math.max(0, vid.currentTime + ${this.session.lessonMeta.audioOffsetMs ?? 0} / 1000);
+            if (Math.abs(webcam.currentTime - webcamSec) > 0.5) webcam.currentTime = webcamSec;
+            if (Math.abs(audio.currentTime - audioSec) > 0.5) audio.currentTime = audioSec;
           }
 
           // Format mm:ss

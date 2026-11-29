@@ -8,6 +8,8 @@ export interface LessonMeta {
   title: string;
   durationMs: number;
   screenStartMs?: number;
+  audioOffsetMs?: number;
+  webcamOffsetMs?: number;
 }
 
 export interface ForkInfo {

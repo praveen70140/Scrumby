@@ -43,7 +43,7 @@ The backend requires a PostgreSQL database and an S3-compatible storage service 
 
 The backend needs environment variables and a database schema.
 
-1. Ensure the `backend/.env` file exists and has the correct `DATABASE_URL` and `S3_*` credentials matching your `.env.docker`. (Copy `backend/.env.example` to `backend/.env` and set a random `JWT_SECRET`).
+1. Ensure the `backend/.env` file exists and has the correct `DATABASE_URL`, `JWT_SECRET`, and `S3_*` credentials matching your `.env.docker`. `JWT_SECRET` signs registration and login tokens; use a long random value outside local development.
 2. Generate the Prisma client and run migrations:
    ```bash
    cd backend
