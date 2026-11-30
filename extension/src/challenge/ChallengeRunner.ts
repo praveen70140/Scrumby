@@ -1,7 +1,7 @@
 import * as childProcess from 'child_process';
-import * as fs from 'fs/promises';
-import * as path from 'path';
 import * as util from 'util';
+
+import { developArgs, requireEnvironment } from '../workspace/CourseEnvironment';
 
 const execFile = util.promisify(childProcess.execFile);
 
@@ -15,18 +15,10 @@ export class ChallengeRunner {
     const command = testCmd.trim();
     if (!command) return { passed: false, output: 'No challenge test command was configured.' };
 
-    let useNix = false;
     try {
-      await fs.access(path.join(workspacePath, 'flake.nix'));
-      await execFile('nix', ['--version'], { timeout: 5000 });
-      useNix = true;
-    } catch { /* run the command directly when the workspace or host has no Nix */ }
-
-    try {
-      const args = useNix
-        ? ['--extra-experimental-features', 'nix-command flakes', 'develop', '--command', 'sh', '-c', command]
-        : ['-c', command];
-      const executable = useNix ? 'nix' : 'sh';
+      await requireEnvironment(workspacePath);
+      const args = [...developArgs(workspacePath), '--command', 'sh', '-c', command];
+      const executable = 'nix';
       const { stdout, stderr } = await execFile(executable, args, {
         cwd: workspacePath,
         timeout: timeoutMs,

@@ -3,17 +3,22 @@ import * as path from 'path';
 import * as fs from 'fs/promises';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { configureCourseFolder } from './CourseEnvironment';
 import { Paths } from '../utils/Paths';
 
 const run = promisify(execFile);
 
 export interface WorkspaceSnapshotOptions {
+  lessonPath?: string;
+  courseId?: string;
+  screenStartMs?: number;
   challenge?: {
     id: string;
     prompt: string;
     hint?: string;
     testCmd?: string;
     allowSkip?: boolean;
+    timeLimitS?: number;
   };
 }
 
@@ -72,14 +77,18 @@ export class WorkspaceManager {
       await fs.writeFile(fileUri.fsPath, Buffer.from(contentStr, 'utf-8'));
     }
 
+    const labelTimeMs = Math.max(0, timestampMs - (options.screenStartMs || 0));
     const metadata = {
       kind: 'workspace-snapshot',
       lesson_id: lessonId,
       timestamp_ms: timestampMs,
       created_at: new Date().toISOString(),
-      label: `Workspace snapshot at ${this.formatTime(timestampMs)}`,
+      label: `Workspace snapshot at ${this.formatTime(labelTimeMs)}`,
       environment: 'flake.nix',
-      environment_locked: true,
+      environment_locked: typeof virtualFiles['flake.lock'] === 'string',
+      lesson_path: options.lessonPath ?? null,
+      course_id: options.courseId ?? null,
+      screen_start_ms: options.screenStartMs ?? 0,
       challenge_id: options.challenge?.id ?? null,
     };
     await vscode.workspace.fs.writeFile(
@@ -89,9 +98,10 @@ export class WorkspaceManager {
     // Keep the old filename readable for existing sidebar entries.
     await vscode.workspace.fs.writeFile(
       vscode.Uri.joinPath(forkDir, '.fork-meta.json'),
-      Buffer.from(JSON.stringify({ ...metadata, label: `Snapshot at ${this.formatTime(timestampMs)}` }, null, 2), 'utf-8')
+      Buffer.from(JSON.stringify({ ...metadata, label: `Snapshot at ${this.formatTime(labelTimeMs)}` }, null, 2), 'utf-8')
     );
 
+    await configureCourseFolder(forkDir.fsPath, metadata.label);
     if (options.challenge) await this.writeChallengeFiles(forkDir, options.challenge);
     return forkDir;
   }
@@ -110,7 +120,7 @@ export class WorkspaceManager {
     await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(forkDir, 'CHALLENGE.md'), Buffer.from(instructions, 'utf-8'));
     await vscode.workspace.fs.writeFile(
       vscode.Uri.joinPath(forkDir, '.scrim-challenge.json'),
-      Buffer.from(JSON.stringify({ id: challenge.id, prompt: challenge.prompt, test_cmd: challenge.testCmd ?? '', allow_skip: challenge.allowSkip ?? false }, null, 2), 'utf-8')
+      Buffer.from(JSON.stringify({ id: challenge.id, prompt: challenge.prompt, hint: challenge.hint ?? '', test_cmd: challenge.testCmd ?? '', allow_skip: challenge.allowSkip ?? false, time_limit_s: challenge.timeLimitS ?? null }, null, 2), 'utf-8')
     );
   }
 
@@ -123,23 +133,7 @@ export class WorkspaceManager {
     await run('git', ['init', '-q'], { cwd: uri.fsPath });
   }
 
-  static async openFork(uri: vscode.Uri, context?: vscode.ExtensionContext): Promise<void> {
-    const action = await vscode.window.showQuickPick(
-      ['Open workspace', 'Open workspace and initialize Git', 'Cancel'],
-      { placeHolder: 'Choose how to open this workspace snapshot' }
-    );
-    if (!action || action === 'Cancel') return;
-    if (action.includes('initialize Git')) {
-      try {
-        await this.initializeGit(uri);
-        vscode.window.showInformationMessage('Git repository initialized with the workspace snapshot.');
-      } catch (error: any) {
-        vscode.window.showErrorMessage(`Could not initialize Git: ${error?.message ?? error}`);
-        return;
-      }
-    }
-    await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: true });
-    // The new VS Code window starts its terminal in the workspace root when the user opens one.
-    vscode.window.showInformationMessage("Workspace snapshot opened. Open a terminal to work in this folder. Use nix --extra-experimental-features 'nix-command flakes' develop to enter its course environment.");
+  static async openFork(uri: vscode.Uri, _context?: vscode.ExtensionContext): Promise<void> {
+    await vscode.commands.executeCommand('scrim.openFork', uri);
   }
 }

@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
+import * as fs from 'fs/promises';
+import { ChallengeRunner } from '../challenge/ChallengeRunner';
 import { ScrimSession } from '../core/ScrimSession';
 import { StateManager } from '../core/StateManager';
 import { ForkManager } from './ForkManager';
@@ -12,6 +15,8 @@ import { PlayerPanel } from '../ui/PlayerPanel';
 export class Player implements vscode.Disposable {
   private forkManager: ForkManager;
   private playerPanel?: PlayerPanel;
+  private activeChallenge: any;
+  private checking = false;
   private handledChallenges = new Set<string>();
   private lessonGeneration = 0;
   private transitionSubscription: vscode.Disposable;
@@ -23,6 +28,19 @@ export class Player implements vscode.Disposable {
   ) {
     this.forkManager = new ForkManager(this.session, this.context);
     this.transitionSubscription = this.stateManager.onDidTransition(e => this.handleStateTransition(e.from, e.to));
+  }
+
+  public setForkOpener(open: (uri: vscode.Uri) => Promise<void>): void { this.forkManager.openFork = open; }
+
+  public getHandledChallenges(): string[] { return [...this.handledChallenges]; }
+
+  public restorePosition(timeMs: number, handled?: string[]): void {
+    const start = this.session.lessonMeta.screenStartMs || 0;
+    this.session.currentTimeMs = Math.max(start, Math.min(timeMs, start + (this.session.lessonMeta.durationMs || Number.MAX_SAFE_INTEGER)));
+    this.handledChallenges = new Set(handled ?? this.session.events.filter(e => e.type === 'challenge' && this.normalizeEventTime(e.t) <= timeMs - start).map(e => (e as any).id));
+    this.activeChallenge = undefined;
+    this.stateManager.reset('PAUSED');
+    this.playerPanel?.seekVideo(this.session.currentTimeMs);
   }
 
   public setPlayerPanel(panel: PlayerPanel) {
@@ -37,6 +55,9 @@ export class Player implements vscode.Disposable {
   public async loadLesson(scrimFilePath: string): Promise<void> {
     const data = await ScrimReader.read(scrimFilePath);
     
+    this.session.lessonDir = path.dirname(scrimFilePath);
+    this.activeChallenge = undefined;
+    this.playerPanel?.showChallenge(undefined);
     this.lessonGeneration++;
     this.handledChallenges.clear();
     this.session.activeFork = null;
@@ -57,6 +78,10 @@ export class Player implements vscode.Disposable {
   }
 
   public play(): void {
+    if (this.activeChallenge) {
+      this.playerPanel?.pauseVideo();
+      return;
+    }
     if (this.stateManager.canTransition('PLAYING')) {
       this.stateManager.transition('PLAYING');
     }
@@ -81,6 +106,8 @@ export class Player implements vscode.Disposable {
       const eventTimeMs = this.normalizeEventTime(event.t);
       if (oldRelativeMs <= eventTimeMs && relativeMs >= eventTimeMs && relativeMs > oldRelativeMs && this.stateManager.canTransition('CHALLENGE')) {
         this.handledChallenges.add(event.id);
+        this.session.currentTimeMs = startTimeMs + eventTimeMs;
+        this.playerPanel?.seekVideo(this.session.currentTimeMs);
         this.stateManager.transition('CHALLENGE');
         void this.handleChallenge(event).catch(error => {
           console.error('[Player] Challenge failed to open:', error);
@@ -110,55 +137,58 @@ export class Player implements vscode.Disposable {
       hint: event.hint,
       testCmd: event.test_cmd,
       allowSkip: event.allow_skip ?? false,
+      timeLimitS: event.time_limit_s ?? undefined,
     };
     // A challenge is a checkpoint: create its editable workspace automatically.
     await this.forkManager.createFork(challenge);
     if (generation !== this.lessonGeneration) return;
     this.notifyWorkspaceSnapshot();
-    const promptMsg = `🎯 Challenge: ${event.prompt}`;
-    const options = [];
-    if (event.hint) options.push('Show Hint');
-    if (event.test_cmd) options.push('Check Answer');
-    else options.push('Mark Challenge Complete');
-    if (event.allow_skip) options.push('Skip Challenge');
-    
-    while (generation === this.lessonGeneration && this.session.playerState === 'CHALLENGE') {
-      const choice = await vscode.window.showInformationMessage(promptMsg, { modal: true }, ...options);
-      
-      if (choice === 'Show Hint') {
-        vscode.window.showInformationMessage(`💡 Hint: ${event.hint}`);
-      } else if (choice === 'Check Answer') {
-        if (!this.session.activeFork) {
-          vscode.window.showErrorMessage('The challenge workspace could not be created.');
-          break;
-        }
-        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Running tests...' }, async () => {
-          const { ChallengeRunner } = require('../challenge/ChallengeRunner');
-          const runner = new ChallengeRunner();
-          
-          let timeoutMs = 30000;
-          if (event.time_limit_s) timeoutMs = event.time_limit_s * 1000;
-          
-          const result = await runner.runChallenge(event.test_cmd, this.session.activeFork!.forkPath, timeoutMs);
-          if (result.passed) {
-            vscode.window.showInformationMessage(`✅ Challenge Passed!\n\n${result.output}`);
-            if (this.stateManager.canTransition('PLAYING')) {
-              this.stateManager.transition('PLAYING');
-              this.play();
-            }
-          } else {
-            vscode.window.showErrorMessage(`❌ Challenge Failed\n\n${result.output}`);
-          }
-        });
-        if (this.session.playerState !== 'CHALLENGE') break; // passed
-      } else if (choice === 'Mark Challenge Complete' || choice === 'Skip Challenge' || (choice === undefined && event.allow_skip)) {
-        if (this.stateManager.canTransition('PLAYING')) {
-          this.stateManager.transition('PLAYING');
-          this.play();
-        }
-        break;
+    await this.showActiveChallenge();
+  }
+
+  public async showActiveChallenge(): Promise<void> {
+    this.activeChallenge = undefined;
+    const fork = this.session.activeFork;
+    if (fork?.challengeId) {
+      const challenge = JSON.parse(await fs.readFile(path.join(fork.forkPath, '.scrim-challenge.json'), 'utf8'));
+      if (!challenge.completed) {
+        this.activeChallenge = challenge;
+        if (this.stateManager.canTransition('CHALLENGE')) this.stateManager.transition('CHALLENGE');
       }
     }
+    this.playerPanel?.showChallenge(this.activeChallenge);
+  }
+
+  public async checkChallenge(): Promise<void> {
+    if (!vscode.workspace.isTrusted || this.checking) return;
+    const fork = this.session.activeFork;
+    const challenge = this.activeChallenge;
+    if (!fork || !challenge) { vscode.window.showInformationMessage('No active challenge.'); return; }
+    if (!challenge.test_cmd) { await this.completeChallenge(); return; }
+    this.checking = true;
+    try {
+      const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Checking challenge in its course environment...' },
+        () => new ChallengeRunner().runChallenge(challenge.test_cmd, fork.forkPath, challenge.time_limit_s ? challenge.time_limit_s * 1000 : 30000));
+      // A long-running check must never complete a different snapshot.
+      if (this.session.activeFork?.forkPath !== fork.forkPath) return;
+      this.playerPanel?.showChallengeResult(result.passed, result.output);
+      if (result.passed) await this.finishChallenge();
+    } finally { this.checking = false; }
+  }
+
+  public async completeChallenge(skip = false): Promise<void> {
+    if (!vscode.workspace.isTrusted || !this.activeChallenge) return;
+    if (skip ? !this.activeChallenge.allow_skip : !!this.activeChallenge.test_cmd) return;
+    await this.finishChallenge();
+  }
+
+  private async finishChallenge(): Promise<void> {
+    if (!this.session.activeFork || !this.activeChallenge) return;
+    const filename = path.join(this.session.activeFork.forkPath, '.scrim-challenge.json');
+    await fs.writeFile(filename, JSON.stringify({ ...this.activeChallenge, completed: true }, null, 2));
+    this.activeChallenge = undefined;
+    this.playerPanel?.showChallenge(undefined);
+    this.play();
   }
 
   public seekTo(timeMs: number): void {

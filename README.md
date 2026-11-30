@@ -89,18 +89,30 @@ To test and develop the VS Code extension:
 The product uses three terms deliberately:
 
 - A **lesson checkpoint** is a point in the recorded lesson. Teachers can place a challenge checkpoint while recording.
-- A **workspace snapshot** is the editable project created from the exact file state at that checkpoint. The snapshot opens in a separate VS Code window.
-- **Git fork** is an optional local implementation detail. Students can choose “Open workspace and initialize Git”; otherwise the snapshot is simply a normal folder and the student can run Git commands manually in its terminal.
+- A **workspace snapshot** is the editable project created from the exact file state at that checkpoint. The snapshot opens in the current window, beside the lesson video, using a saved lesson workspace.
+- **Git fork** is an optional local implementation detail. Students can use **Scrim: Initialize Git in Snapshot**; otherwise the snapshot is a normal folder and they can run Git commands manually in its terminal.
 
 When playback reaches a challenge checkpoint, playback pauses and the extension creates a workspace snapshot automatically. It writes `CHALLENGE.md` and `.scrim-challenge.json` beside the project files. The teacher decides whether the challenge can be skipped and may provide a visible test command. Students can run the test from the workspace or use **Scrim: Check Challenge**.
 
 ## Why Nix
 
-Each course template carries a `flake.nix`. The flake is the environment contract for the snapshot: it declares the language runtime, packages, and development commands instead of relying on whatever happens to be installed on the student’s machine. The extension does not replay the teacher’s arbitrary terminal history. A student opens the workspace terminal and runs `nix --extra-experimental-features 'nix-command flakes' develop`, which enters the declared environment in the correct workspace directory.
+Each course template carries a `flake.nix`. The flake is the environment contract for the snapshot: it declares the language runtime, packages, and development commands instead of relying on whatever happens to be installed on the student’s machine. The extension does not replay the teacher’s arbitrary terminal history. Each fork gets a `.vscode/settings.json` terminal profile. The saved lesson workspace selects that profile at workspace scope, so the initial terminal and new default terminals launch directly into the active fork’s Nix environment. An explicit path flake includes untracked files after Git initialization. Students can also run **Scrim: Open Course Terminal** to reopen it. Existing terminals retain their original fork environment and show that fork in their name; switching forks creates or reveals the matching terminal.
 
 This choice follows the research behind Nix and NixOS. Dolstra and colleagues describe a purely functional configuration model in which packages and configuration are built from a declarative specification and stored immutably, reducing the hidden machine state that usually makes environments hard to reproduce. See [NixOS: A Purely Functional Linux Distribution](https://nixos.org/~eelco/pubs/nixos-icfp2008-submitted.pdf), the [Nix research index](https://nixos.org/research/), and the practical [How Nix Works](https://nixos.org/guides/how-nix-works/) guide.
 
 For the first version, Linux is the supported host. The snapshot code uses portable path handling and ordinary subprocess execution so WSL support remains possible later. `flake.nix` and lockfiles are course-managed; the extension warns students to leave them unchanged while solving a challenge.
+
+## Learning workspaces and recovery
+
+Creating a timestamp snapshot opens a managed `lesson.code-workspace` in the current window. The first transition may reload the extension host. Its stable “Lesson session” folder stores the recording reference, active snapshot, handled challenges, and playback position; activation restores the video paused beside the editable files. Later fork switches replace only the second workspace folder. Student edits are preserved. Selecting a snapshot seeks to its creation time; reopening a saved lesson workspace restores the last playback position instead. Playback position is saved once per second, so an abrupt crash can lose up to a second of progress.
+
+The video stays paused at challenge checkpoints. The panel below it offers hints, checks, completion, and teacher-permitted skipping without blocking editing with modal dialogs. Checks use the active snapshot’s Nix environment and never fall back to host tools. **Scrim: Open Snapshot in Separate Window** creates an independent saved session for that window. Workspace trust is required before course terminals or challenge commands execute.
+
+Before recording, the teacher’s starter flake is locked with Nix. Its `flake.lock` is captured with the initial files and reconstructed with later edits at the selected timestamp. Student launches refuse lockfile updates. Older lessons without a lockfile remain editable and playable, but their Nix terminals and checks require the teacher to prepare and record a locked environment. The extension reports missing Nix, unavailable Nix store/daemon, and missing environment files. Downloads and builds appear in the integrated terminal.
+
+During F5 development, use the default same-window fork flow to remain in the Extension Development Host. For normal use, install the extension in the editor/profile students use; a workspace recommendation does not install it automatically. The separate Scrimba editor has its own extension directory. No VS Code source rebuild is required for these workspace changes.
+
+Run the extension regression checks with `bun run --cwd extension test`, then build with `bun run build:extension`. For a manual check, play a lesson, fork at a known timestamp, verify the video is paused beside the snapshot, open a second terminal with **+**, switch snapshots, and reopen the generated workspace to verify saved playback and edits. Linux is the primary supported host; native Windows requires a WSL extension host with Nix installed there.
 
 ## Reset development deployments
 

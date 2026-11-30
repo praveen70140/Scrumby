@@ -1,3 +1,4 @@
+import { LearningWorkspace } from './workspace/LearningWorkspace';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { CatalogViewProvider } from './ui/CatalogView';
@@ -60,6 +61,8 @@ export async function activate(context: vscode.ExtensionContext) {
   const browserPanel = new BrowserPreviewPanel(context, session);
 
   player.setPlayerPanel(playerPanel);
+  const learningWorkspace = new LearningWorkspace(context, session, player, playerPanel);
+  context.subscriptions.push(learningWorkspace);
   context.subscriptions.push(statusBar, player, playerPanel);
 
   const catalogProvider = new CatalogViewProvider(apiClient);
@@ -85,9 +88,19 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('scrim.openFork', async (uri: vscode.Uri) => {
       if (uri) {
-        await WorkspaceManager.openFork(uri, context);
+        await learningWorkspace.openFork(uri);
       }
     }),
+
+    vscode.commands.registerCommand('scrim.openCourseTerminal', () => learningWorkspace.openTerminal()),
+    vscode.commands.registerCommand('scrim.initializeSnapshotGit', () => learningWorkspace.initializeGit()),
+    vscode.commands.registerCommand('scrim.openForkSeparateWindow', async (uri?: vscode.Uri) => {
+      const target = uri ?? (session.activeFork ? vscode.Uri.file(session.activeFork.forkPath) : undefined);
+      if (target) await learningWorkspace.openFork(target, true);
+    }),
+    vscode.commands.registerCommand('scrim.checkChallenge', () => player.checkChallenge()),
+    vscode.commands.registerCommand('scrim.completeChallenge', () => player.completeChallenge()),
+    vscode.commands.registerCommand('scrim.skipChallenge', () => player.completeChallenge(true)),
 
     // ── External ─────────────────────────────────────────────────────────────────
     vscode.commands.registerCommand('scrim.login', () => authPanel.show('login')),
@@ -517,7 +530,12 @@ export async function activate(context: vscode.ExtensionContext) {
       recorder = new Recorder(session, lessonDir);
       
       // Start recording
-      await recorder.start(context);
+      try { await recorder.start(context); }
+      catch (error: any) {
+        recorder.dispose(); recorder = undefined;
+        vscode.window.showErrorMessage(error.message);
+        return;
+      }
       vscode.commands.executeCommand('setContext', 'scrim.isRecording', true);
       vscode.window.showInformationMessage(`Recording started for "${lessonTitle}".`);
       if (previewUrl !== 'No browser preview') {
@@ -529,7 +547,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('scrim.resume', async () => {
       // Resume playback after a fork or challenge
       if (session.playerState === 'FORKED' || session.playerState === 'CHALLENGE') {
-        stateManager.transition('PLAYING');
+        player.play();
       }
     }),
     vscode.commands.registerCommand('scrim.stopRecording', async () => {
@@ -752,16 +770,8 @@ export async function activate(context: vscode.ExtensionContext) {
     })
   );
 
-  // If we are currently in a fork workspace, automatically activate Nix terminal
-  if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
-    const rootPath = vscode.workspace.workspaceFolders[0].uri.fsPath;
-    const fs = require('fs') as typeof import('fs');
-    if (fs.existsSync(path.join(rootPath, '.fork-meta.json'))) {
-      const { NixManager } = require('./workspace/NixManager');
-      const nix = new NixManager();
-      nix.activate(rootPath);
-    }
-  }
+  try { await learningWorkspace.restore(); }
+  catch (error: any) { vscode.window.showErrorMessage(`Could not restore lesson workspace: ${error.message}`); }
 }
 
 export function deactivate() {}

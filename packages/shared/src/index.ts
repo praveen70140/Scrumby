@@ -85,13 +85,17 @@ export const ScrimEventSchema = z.discriminatedUnion('type', [
 
 export type ScrimEvent = z.infer<typeof ScrimEventSchema>;
 
+// Browser capture clocks report fractional milliseconds. Accept those recordings
+// while keeping the serialized lesson format in whole, finite milliseconds.
+const DurationMillisecondsSchema = z.number().finite().nonnegative().transform(value => Math.round(value));
+
 export const LessonScrimSchema = z.object({
   version: z.number().int(),
   meta: z.object({
     id: z.string(),
     courseId: z.string().optional(),
     title: z.string(),
-    duration_ms: z.number().int().optional(),
+    duration_ms: DurationMillisecondsSchema.optional(),
     language_hint: z.string().optional(),
     runtime_hint: z.string().optional(),
   }),
@@ -99,9 +103,9 @@ export const LessonScrimSchema = z.object({
     files: z.record(z.string(), z.string()),
   }),
   media: z.object({
-    audio: z.object({ file: z.string(), duration_ms: z.number().int(), start_time_ms: z.number().int().optional() }).optional(),
-    webcam: z.object({ file: z.string(), duration_ms: z.number().int(), start_time_ms: z.number().int().optional() }).optional(),
-    screen: z.object({ file: z.string(), duration_ms: z.number().int(), start_time_ms: z.number().int().optional() }).optional(),
+    audio: z.object({ file: z.string(), duration_ms: DurationMillisecondsSchema, start_time_ms: z.number().int().optional() }).optional(),
+    webcam: z.object({ file: z.string(), duration_ms: DurationMillisecondsSchema, start_time_ms: z.number().int().optional() }).optional(),
+    screen: z.object({ file: z.string(), duration_ms: DurationMillisecondsSchema, start_time_ms: z.number().int().optional() }).optional(),
   }).optional(),
   events: z.array(ScrimEventSchema),
 });

@@ -1,3 +1,4 @@
+import { prepareCourseEnvironment } from '../workspace/CourseEnvironment';
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs/promises';
@@ -35,6 +36,7 @@ export class Recorder {
     // Snapshot starter files in memory at the exact moment recording starts
     this.initialFiles = {};
     const starterDir = path.join(this.lessonDir, 'starter');
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Preparing locked course environment...' }, () => prepareCourseEnvironment(starterDir));
     const readDirRecursive = async (dir: string, baseDir: string) => {
       try {
         const entries = await fs.readdir(dir, { withFileTypes: true });

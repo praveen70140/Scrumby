@@ -30,7 +30,7 @@ export class ScreenCapture {
   public hasVideo = false;
 
   public get startTimeMs(): number | undefined { return this.startedAt; }
-  public get durationMs(): number { return this.startedAt ? (this.stoppedAt ?? Date.now()) - this.startedAt : 0; }
+  public get durationMs(): number { return this.startedAt ? Math.max(0, Math.round((this.stoppedAt ?? Date.now()) - this.startedAt)) : 0; }
   public get isRecording(): boolean { return !!this.startedAt && !this.captureFinished; }
 
   public async start(outputDir: string): Promise<number> {

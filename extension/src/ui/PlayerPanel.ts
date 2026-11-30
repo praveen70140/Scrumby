@@ -9,6 +9,8 @@ import { LocalServer } from '../player/LocalServer';
 export class PlayerPanel {
   private panel: vscode.WebviewPanel | undefined;
   private server: LocalServer;
+  private challenge: any;
+  private shownLesson?: string;
 
   constructor(
     private context: vscode.ExtensionContext,
@@ -19,6 +21,11 @@ export class PlayerPanel {
   }
 
   public async show(lessonDir: string): Promise<void> {
+    if (this.panel && this.shownLesson === lessonDir) {
+      this.panel.reveal(vscode.ViewColumn.Two, true);
+      return;
+    }
+    this.shownLesson = lessonDir;
     const port = await this.server.start(lessonDir);
 
     let forks: any[] = [];
@@ -61,6 +68,15 @@ export class PlayerPanel {
 
     this.panel.webview.onDidReceiveMessage((message) => {
       switch (message.command) {
+        case 'ready':
+          this.seekVideo(this.session.currentTimeMs);
+          this.showChallenge(this.challenge);
+          if (this.session.playerState === 'PLAYING') this.playVideo();
+          else this.pauseVideo();
+          break;
+        case 'checkChallenge': void this.player.checkChallenge().catch(e => vscode.window.showErrorMessage(e.message)); break;
+        case 'completeChallenge': void this.player.completeChallenge().catch(e => vscode.window.showErrorMessage(e.message)); break;
+        case 'skipChallenge': void this.player.completeChallenge(true).catch(e => vscode.window.showErrorMessage(e.message)); break;
         case 'play': this.player.play(); break;
         case 'pause': this.player.pause(); break;
         case 'seek': this.player.seekTo(message.timeMs); break;
@@ -88,7 +104,7 @@ export class PlayerPanel {
         case 'openFork': {
           if (typeof message.forkId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(message.forkId)) return;
           const forkPath = path.join(Paths.getForksDir(this.session.lessonMeta.id), message.forkId);
-          vscode.commands.executeCommand('scrim.openFork', vscode.Uri.file(forkPath));
+          void vscode.commands.executeCommand('scrim.openFork', vscode.Uri.file(forkPath)).then(undefined, e => vscode.window.showErrorMessage(`Could not open snapshot: ${e.message}`));
           break;
         }
       }
@@ -96,8 +112,18 @@ export class PlayerPanel {
 
     this.panel.onDidDispose(() => {
       this.panel = undefined;
+      this.shownLesson = undefined;
       this.server.stop();
     });
+  }
+
+  public showChallenge(challenge: any): void {
+    this.challenge = challenge;
+    this.panel?.webview.postMessage({ command: 'challenge', challenge });
+  }
+
+  public showChallengeResult(passed: boolean, output: string): void {
+    this.panel?.webview.postMessage({ command: 'challengeResult', passed, output });
   }
 
   public addWorkspaceSnapshot(snapshot: { id: string; t: number; label: string }): void {
@@ -148,10 +174,14 @@ export class PlayerPanel {
         <style>
           :root { --accent: #e44d26; --bg: #111; --panel: var(--vscode-editorWidget-background); --fg: var(--vscode-foreground); }
           body { font-family: var(--vscode-font-family); color: var(--fg); padding: 0; margin: 0; background: black; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-          .video-container { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--bg); position: relative; }
+          .video-container { flex: 1; min-height: 160px; display: flex; align-items: center; justify-content: center; background: var(--bg); position: relative; }
           video#vid { width: 100%; height: 100%; object-fit: contain; outline: none; }
           video#webcam { position: absolute; bottom: 80px; right: 20px; width: 240px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); z-index: 10; background: #000; pointer-events: none; }
           audio { display: none; }
+          #challengePanel, #challengeResult { flex-shrink: 0; max-height: 30vh; overflow: auto; margin: 0; }
+          #challengePanel button { padding: 6px 10px; margin: 6px 6px 0 0; border: 0; background: var(--vscode-button-background); color: var(--vscode-button-foreground); cursor: pointer; }
+          #challengePanel p { white-space: pre-wrap; }
+
 
           /* Controls Overlay */
           .controls-overlay { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(transparent, rgba(0,0,0,0.85)); padding: 10px 20px; opacity: 0; transition: opacity 0.3s; display: flex; flex-direction: column; gap: 8px; z-index: 20; }
@@ -205,7 +235,7 @@ export class PlayerPanel {
       <body>
         <div class="video-container" id="videoContainer">
           <video id="vid" src="${videoUri}"></video>
-          <video id="webcam" src="${webcamUri}" muted autoplay playsinline></video>
+          <video id="webcam" src="${webcamUri}" muted playsinline></video>
           <audio id="audio" src="${audioUri}"></audio>
 
           <div class="center-play" id="centerPlay">
@@ -263,6 +293,14 @@ export class PlayerPanel {
           </div>
         </div>
 
+        <section id="challengePanel" hidden style="padding:16px;background:var(--vscode-editorWidget-background);color:var(--vscode-foreground)">
+          <strong>Challenge</strong><p id="challengePrompt"></p>
+          <details id="challengeHint"><summary>Hint</summary><p></p></details>
+          <button id="checkChallenge">Check answer</button>
+          <button id="completeChallenge">Mark complete</button>
+          <button id="skipChallenge">Skip challenge</button>
+        </section>
+        <pre id="challengeResult" hidden style="white-space:pre-wrap;padding:16px"></pre>
         <script>
           const vscode = acquireVsCodeApi();
           const vid = document.getElementById('vid');
@@ -285,12 +323,36 @@ export class PlayerPanel {
           const pauseIcon = document.getElementById('pauseIcon');
           const centerPlay = document.getElementById('centerPlay');
           let isDragging = false;
+          let targetTimeMs = ${this.session.currentTimeMs};
+          let shouldPlay = ${this.session.playerState === 'PLAYING'};
+          function applyPlayback() {
+            if (vid.readyState === 0) return;
+            const seconds = Math.max(0, (targetTimeMs - startTimeMs) / 1000);
+            if (Math.abs(vid.currentTime - seconds) > 0.05) vid.currentTime = seconds;
+            if (shouldPlay) vid.play().catch(() => {});
+            else vid.pause();
+          }
+          function showChallenge(challenge) {
+            document.getElementById('challengePanel').hidden = !challenge;
+            if (!challenge) return;
+            document.getElementById('challengeResult').hidden = true;
+            document.getElementById('challengePrompt').textContent = challenge.prompt;
+            document.getElementById('challengeHint').hidden = !challenge.hint;
+            document.querySelector('#challengeHint p').textContent = challenge.hint || '';
+            document.getElementById('checkChallenge').hidden = !challenge.test_cmd;
+            document.getElementById('completeChallenge').hidden = !!challenge.test_cmd;
+            document.getElementById('skipChallenge').hidden = !challenge.allow_skip;
+          }
+          for (const command of ['checkChallenge', 'completeChallenge', 'skipChallenge']) {
+            document.getElementById(command).onclick = () => vscode.postMessage({ command });
+          }
+
 
           function updateSync() {
             const webcamSec = Math.max(0, vid.currentTime + ${this.session.lessonMeta.webcamOffsetMs ?? 0} / 1000);
             const audioSec = Math.max(0, vid.currentTime + ${this.session.lessonMeta.audioOffsetMs ?? 0} / 1000);
-            if (Math.abs(webcam.currentTime - webcamSec) > 0.5) webcam.currentTime = webcamSec;
-            if (Math.abs(audio.currentTime - audioSec) > 0.5) audio.currentTime = audioSec;
+            if (webcam.readyState > 0 && Math.abs(webcam.currentTime - webcamSec) > 0.5) webcam.currentTime = webcamSec;
+            if (audio.readyState > 0 && Math.abs(audio.currentTime - audioSec) > 0.5) audio.currentTime = audioSec;
           }
 
           // Format mm:ss
@@ -312,7 +374,7 @@ export class PlayerPanel {
 
               const tt = document.createElement('div');
               tt.className = 'tooltip';
-              tt.innerHTML = getLabel(item);
+              tt.textContent = getLabel(item);
               el.appendChild(tt);
 
               el.onclick = (e) => {
@@ -379,7 +441,7 @@ export class PlayerPanel {
           }
 
           function seekToTime(ms) {
-            vid.currentTime = ms / 1000;
+            vid.currentTime = Math.max(0, Math.min(durationMs, ms)) / 1000;
             updateSync();
           }
 
@@ -455,15 +517,23 @@ export class PlayerPanel {
 
           window.addEventListener('message', event => {
             const msg = event.data;
-            if (msg.command === 'play') vid.play();
-            if (msg.command === 'pause') vid.pause();
-            if (msg.command === 'seek') vid.currentTime = (msg.timeMs - startTimeMs) / 1000;
+            if (msg.command === 'play') { targetTimeMs = startTimeMs + vid.currentTime * 1000; shouldPlay = true; applyPlayback(); }
+            if (msg.command === 'pause') { shouldPlay = false; vid.pause(); }
+            if (msg.command === 'seek') { targetTimeMs = msg.timeMs; applyPlayback(); }
+            if (msg.command === 'challenge') showChallenge(msg.challenge);
+            if (msg.command === 'challengeResult') {
+              const result = document.getElementById('challengeResult');
+              result.hidden = false;
+              result.textContent = (msg.passed ? 'Passed\\n' : 'Check failed\\n') + msg.output;
+            }
             if (msg.command === 'workspaceSnapshotCreated') addWorkspaceSnapshot(msg.snapshot);
           });
 
           // Initial trigger
           updateTimeUI();
-          vid.play();
+          vid.addEventListener('loadedmetadata', applyPlayback);
+          applyPlayback();
+          vscode.postMessage({ command: 'ready' });
         </script>
       </body>
       </html>

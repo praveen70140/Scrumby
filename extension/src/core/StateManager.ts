@@ -14,7 +14,7 @@ export class StateManager {
   private static readonly VALID_TRANSITIONS: Record<PlayerState, PlayerState[]> = {
     IDLE: ['PLAYING'],
     PLAYING: ['PAUSED', 'FORKED', 'CHALLENGE'],
-    PAUSED: ['PLAYING', 'FORKED'],
+    PAUSED: ['PLAYING', 'FORKED', 'CHALLENGE'],
     FORKED: ['PLAYING', 'CHALLENGE'],
     CHALLENGE: ['PLAYING', 'FORKED'],
   };
@@ -32,11 +32,11 @@ export class StateManager {
   }
 
   /** Starts a fresh lesson session without making the caller fake transitions. */
-  public reset(): void {
+  public reset(to: PlayerState = 'IDLE'): void {
     const from = this.session.playerState;
-    if (from === 'IDLE') return;
-    this.session.playerState = 'IDLE';
-    this._onDidTransition.fire({ from, to: 'IDLE', session: this.session });
+    if (from === to) return;
+    this.session.playerState = to;
+    this._onDidTransition.fire({ from, to, session: this.session });
   }
 
   public canTransition(to: PlayerState): boolean {

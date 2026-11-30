@@ -1,37 +1,32 @@
 import * as vscode from 'vscode';
-import * as childProcess from 'child_process';
-import * as util from 'util';
+import * as path from 'path';
+import { configureCourseFolder, requireEnvironment, terminalLaunch } from './CourseEnvironment';
 
-const exec = util.promisify(childProcess.exec);
-
-/** Opens the course workspace terminal and enters its declarative Nix environment. */
-export class NixManager {
-  private terminal: vscode.Terminal | undefined;
-
+/** Real integrated terminals whose process starts in the selected Nix shell. */
+export class NixManager implements vscode.Disposable {
   public async activate(workspacePath: string): Promise<void> {
-    this.deactivate();
-    this.terminal = vscode.window.createTerminal({
-      name: 'Course Environment (Nix)',
-      cwd: workspacePath,
-    });
-    this.terminal.show(true);
-
-    if (!(await this.isNixInstalled())) {
-      vscode.window.showWarningMessage("Nix is not installed. The workspace is open at the correct path, but nix --extra-experimental-features 'nix-command flakes' develop cannot start until Nix is installed.");
-      return;
-    }
-    this.terminal.sendText("nix --extra-experimental-features 'nix-command flakes' develop");
-  }
-
-  public async isNixInstalled(): Promise<boolean> {
+    if (!vscode.workspace.isTrusted) return;
     try {
-      await exec('nix --version');
-      return true;
-    } catch { return false; }
+      await requireEnvironment(workspacePath);
+      const existing = vscode.window.terminals.find(t => !t.exitStatus && t.creationOptions &&
+        'env' in t.creationOptions && t.creationOptions.env?.SCRIM_WORKSPACE === workspacePath);
+      if (existing) { existing.show(true); return; }
+      await configureCourseFolder(workspacePath, `Snapshot ${path.basename(workspacePath)}`);
+      const launch = terminalLaunch(workspacePath);
+      const terminal = vscode.window.createTerminal({
+        name: `Course: ${path.basename(workspacePath)}`,
+        cwd: workspacePath,
+        shellPath: launch.path,
+        shellArgs: launch.args,
+        env: { SCRIM_WORKSPACE: workspacePath },
+      });
+      terminal.show(true);
+    } catch (error: any) {
+      const action = await vscode.window.showWarningMessage(error.message, 'Retry Course Terminal');
+      if (action) await vscode.commands.executeCommand('scrim.openCourseTerminal');
+    }
   }
 
-  public deactivate(): void {
-    this.terminal?.dispose();
-    this.terminal = undefined;
-  }
+  // Terminals belong to the student and survive extension host restarts.
+  public dispose(): void {}
 }

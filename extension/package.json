@@ -12,12 +12,24 @@
   "engines": {
     "vscode": "^1.80.0"
   },
+  "activationEvents": [
+    "onCommand:scrim.register",
+    "onCommand:scrim.login",
+    "onView:scrim.catalog",
+    "onView:scrim.myCourses",
+    "onView:scrim.myLearning",
+    "onView:scrim.myForks",
+    "workspaceContains:**/.scrim-session.json",
+    "workspaceContains:.scrim-workspace.json",
+    "workspaceContains:.fork-meta.json"
+  ],
   "main": "./dist/extension.js",
   "scripts": {
     "vscode:prepublish": "npm run package",
     "compile": "tsc -b --force",
     "watch": "tsc -b -w",
-    "package": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node"
+    "package": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --main-fields=module,main && node tests/bundle-smoke.cjs",
+    "test": "bun test tests && node --test account.test.cjs auth-panel.test.cjs auth.test.cjs capture.test.cjs"
   },
   "contributes": {
     "commands": [
@@ -136,6 +148,26 @@
         "command": "scrim.showEnvironment",
         "title": "Scrim: Explain Course Environment",
         "icon": "$(info)"
+      },
+      {
+        "command": "scrim.openCourseTerminal",
+        "title": "Scrim: Open Course Terminal"
+      },
+      {
+        "command": "scrim.initializeSnapshotGit",
+        "title": "Scrim: Initialize Git in Snapshot"
+      },
+      {
+        "command": "scrim.openForkSeparateWindow",
+        "title": "Scrim: Open Snapshot in Separate Window"
+      },
+      {
+        "command": "scrim.completeChallenge",
+        "title": "Scrim: Complete Challenge"
+      },
+      {
+        "command": "scrim.skipChallenge",
+        "title": "Scrim: Skip Challenge"
       }
     ],
     "menus": {
@@ -325,6 +357,7 @@
   },
   "dependencies": {
     "@scrimba-clone/shared": "workspace:*",
+    "jsonc-parser": "^3.3.1",
     "node-pty": "^1.1.0"
   },
   "devDependencies": {
