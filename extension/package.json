@@ -21,7 +21,8 @@
     "onView:scrim.myForks",
     "workspaceContains:**/.scrim-session.json",
     "workspaceContains:.scrim-workspace.json",
-    "workspaceContains:.fork-meta.json"
+    "workspaceContains:.fork-meta.json",
+    "workspaceContains:.vscode/scrim-course-terminal.sh"
   ],
   "main": "./dist/extension.js",
   "scripts": {
@@ -168,6 +169,11 @@
       {
         "command": "scrim.skipChallenge",
         "title": "Scrim: Skip Challenge"
+      },
+      {
+        "command": "scrim.openTeacherWorkspace",
+        "title": "Scrim: Open Teacher Lesson Folder",
+        "icon": "$(folder-opened)"
       }
     ],
     "menus": {
@@ -238,6 +244,11 @@
           "command": "scrim.deleteLesson",
           "when": "view == scrim.myCourses && viewItem == lesson",
           "group": "1_modification"
+        },
+        {
+          "command": "scrim.openTeacherWorkspace",
+          "when": "view == scrim.myCourses && viewItem == lesson",
+          "group": "inline"
         }
       ],
       "editor/title": [

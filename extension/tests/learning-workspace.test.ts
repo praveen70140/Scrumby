@@ -107,7 +107,7 @@ afterEach(async () => {
 
 describe('course settings', () => {
   test('preserves comments, other profiles, and settings in JSONC', () => {
-    const text = '{\n// keep this comment\n"editor.fontSize": 17, "terminal.integrated.profiles.linux": { "custom": {"path":"fish"} },\n}';
+    const text = '{\n// keep this comment\n"files.exclude": {"build": true}, "editor.fontSize": 17, "terminal.integrated.profiles.linux": { "custom": {"path":"fish"} },\n}';
     const updated = mergeCourseSettings(text, courseSettings('/tmp/student fork', 'Snapshot at 0:05'));
     const value = parse(updated);
     expect(updated).toContain('// keep this comment');
@@ -126,57 +126,97 @@ describe('course settings', () => {
   });
 });
 
-test('first fork opens a saved workspace in the same window, with paused video state', async () => {
+async function savedSession(forkPath: string) {
+  const { createHash } = await import('node:crypto');
+  const key = createHash('sha256').update(path.resolve(forkPath)).digest('hex');
+  return JSON.parse(await fs.readFile(path.join(root, 'sessions', `${key}.json`), 'utf8'));
+}
+
+test('first fork opens the actual folder in the same window with external paused state', async () => {
   const folder = await lesson(); const fork = await snapshot(folder);
   const { session, learning } = await makePlayer();
   await learning.openFork(fork);
-  expect(commands.at(-1)[0]).toBe('vscode.openFolder');
-  expect(commands.at(-1)[2]).toEqual({ forceNewWindow: false });
-  const savedWorkspace = JSON.parse(await fs.readFile(commands.at(-1)[1].fsPath, 'utf8'));
-  expect(savedWorkspace.folders[1].path).toBe(fork.fsPath);
-  expect(savedWorkspace.settings['terminal.integrated.cwd']).toBe(fork.fsPath);
-  const state = JSON.parse(await fs.readFile(path.join(savedWorkspace.folders[0].path, '.scrim-session.json'), 'utf8'));
+  expect(commands.at(-1)).toEqual(['vscode.openFolder', fork, { forceNewWindow: false }]);
+  const state = await savedSession(fork.fsPath);
   expect(state.currentTimeMs).toBe(1700000006000);
   expect(state.activeFork.forkPath).toBe(fork.fsPath);
   expect(session.playerState).toBe('PAUSED');
+  expect(await fs.access(path.join(Paths.getLessonWorkspaceDir('lesson-test'), 'lesson.code-workspace')).then(() => true, () => false)).toBe(false);
+  expect(await fs.access(path.join(fork.fsPath, '.scrim-session.json')).then(() => true, () => false)).toBe(false);
 });
 
-test('reopening restores playback separately from the fork timestamp', async () => {
+test('reopening a folder restores playback separately from the fork timestamp', async () => {
   const folder = await lesson(); const fork = await snapshot(folder);
   const first = await makePlayer(); await first.learning.openFork(fork);
-  first.session.currentTimeMs = 1700000019000; await first.learning.persist();
-  const workspaceFile = commands.at(-1)[1];
-  const data = JSON.parse(await fs.readFile(workspaceFile.fsPath, 'utf8'));
-  workspace.workspaceFile = workspaceFile;
-  workspace.workspaceFolders = data.folders.map((f: any) => ({ uri: uri(f.path) }));
+  first.player.restorePosition(1700000019000, ['completed-checkpoint']); await first.learning.persist();
+  workspace.workspaceFolders = [{ uri: fork }];
+  const before = commands.length;
   const second = await makePlayer(); await second.learning.restore();
+  expect(commands.length).toBe(before);
   expect(second.session.currentTimeMs).toBe(1700000019000);
   expect(second.session.activeFork?.timestampMs).toBe(1700000006000);
+  expect(second.player.getHandledChallenges()).toEqual(['completed-checkpoint']);
   expect(second.session.playerState).toBe('PAUSED');
   expect(second.view.show).toHaveBeenCalledWith(folder);
   expect(second.view.playVideo).not.toHaveBeenCalled();
 });
 
-test('switching forks preserves edits and anchor, selects the new Nix path, and keeps the player', async () => {
+test('switching folders persists each fork, restores video after reload, and preserves edits', async () => {
   const folder = await lesson(); const firstFork = await snapshot(folder);
-  const { session, learning, view } = await makePlayer(); await learning.openFork(firstFork);
-  const workspaceFile = commands.at(-1)[1];
-  const data = JSON.parse(await fs.readFile(workspaceFile.fsPath, 'utf8'));
-  workspace.workspaceFile = workspaceFile;
-  workspace.workspaceFolders = data.folders.map((f: any) => ({ uri: uri(f.path) }));
-  const anchor = workspace.workspaceFolders[0];
-  settings['terminal.integrated.profiles.linux'] = { fish: { path: 'fish' } };
+  const first = await makePlayer(); await first.learning.openFork(firstFork);
+  workspace.workspaceFolders = [{ uri: firstFork }];
+  first.session.currentTimeMs = 1700000020000;
   const secondFork = await snapshot(folder, 'snapshot_two', 1700000010000);
-  const openCount = commands.length;
-  await learning.openFork(secondFork);
-  expect(commands.length).toBe(openCount);
-  expect(workspace.workspaceFolders[0]).toBe(anchor);
-  expect(workspace.workspaceFolders[1].uri.fsPath).toBe(secondFork.fsPath);
-  expect(session.currentTimeMs).toBe(1700000010000);
+  await first.learning.openFork(secondFork);
+  expect(commands.at(-1)).toEqual(['vscode.openFolder', secondFork, { forceNewWindow: false }]);
+  expect((await savedSession(firstFork.fsPath)).currentTimeMs).toBe(1700000020000);
   expect(await fs.readFile(path.join(firstFork.fsPath, 'index.js'), 'utf8')).toBe('student edit');
-  expect(settings['terminal.integrated.cwd']).toBe(secondFork.fsPath);
-  expect(settings['terminal.integrated.profiles.linux'].fish.path).toBe('fish');
-  expect(view.show).toHaveBeenCalledWith(folder);
+  workspace.workspaceFolders = [{ uri: secondFork }];
+  const second = await makePlayer(); await second.learning.restore();
+  expect(second.session.currentTimeMs).toBe(1700000010000);
+  expect(second.view.show).toHaveBeenCalledWith(folder);
+  const config = parse(await fs.readFile(path.join(secondFork.fsPath, '.vscode/settings.json'), 'utf8'));
+  expect(config['terminal.integrated.cwd']).toBe(secondFork.fsPath);
+});
+
+test('legacy multi-root sessions migrate to the real folder without losing progress or edits', async () => {
+  const folder = await lesson(); const fork = await snapshot(folder);
+  const first = await makePlayer(); await first.learning.openFork(fork);
+  const state = await savedSession(fork.fsPath);
+  state.currentTimeMs = 1700000022000;
+  const anchor = path.join(root, 'old-session'); await fs.mkdir(anchor);
+  await fs.writeFile(path.join(anchor, '.scrim-session.json'), JSON.stringify(state));
+  workspace.workspaceFolders = [{ uri: uri(anchor) }, { uri: fork }];
+  workspace.workspaceFile = uri(path.join(root, 'lesson.code-workspace'));
+  const second = await makePlayer(); await second.learning.restore();
+  expect(commands.at(-1)).toEqual(['vscode.openFolder', fork, { forceNewWindow: false }]);
+  expect((await savedSession(fork.fsPath)).currentTimeMs).toBe(1700000022000);
+  expect(await fs.readFile(path.join(fork.fsPath, 'index.js'), 'utf8')).toBe('student edit');
+});
+
+test('separate-window action opens the folder directly and leaves current playback alone', async () => {
+  const folder = await lesson(); const fork = await snapshot(folder);
+  const first = await makePlayer(); await first.learning.openFork(fork);
+  first.session.currentTimeMs = 1700000022000;
+  await first.learning.openFork(fork, true);
+  expect(commands.at(-1)).toEqual(['vscode.openFolder', fork, { forceNewWindow: true }]);
+  expect(first.session.currentTimeMs).toBe(1700000022000);
+  expect((await savedSession(fork.fsPath)).currentTimeMs).toBe(1700000022000);
+});
+
+test('teacher opens only the starter folder and configures its own terminal', async () => {
+  const starter = path.join(root, 'starter'); await fs.mkdir(starter);
+  await fs.writeFile(path.join(starter, 'flake.nix'), '{}');
+  workspace.workspaceFolders = [{ uri: uri('/other/project') }];
+  const { learning } = await makePlayer();
+  expect(await learning.openTeacherFolder(uri(starter), 'Go lesson')).toBe(false);
+  expect(commands.at(-1)).toEqual(['vscode.openFolder', uri(starter), { forceNewWindow: false }]);
+  const config = parse(await fs.readFile(path.join(starter, '.vscode/settings.json'), 'utf8'));
+  expect(config['terminal.integrated.cwd']).toBe(starter);
+  workspace.workspaceFolders = [{ uri: uri(starter) }];
+  const before = commands.length;
+  expect(await learning.openTeacherFolder(uri(starter), 'Go lesson')).toBe(true);
+  expect(commands.length).toBe(before);
 });
 
 test('fork hydrates the exact relative video time and stores lesson context', async () => {
@@ -215,18 +255,6 @@ test('generated player script parses and restores paused playback after media me
   expect(script).toContain('let shouldPlay = false');
   expect(script).toContain("vid.addEventListener('loadedmetadata', applyPlayback)");
   expect(html).toContain('id="challengePanel"');
-});
-
-test('separate-window action saves independent state without replacing the current fork', async () => {
-  const folder = await lesson(); const fork = await snapshot(folder);
-  const { session, learning } = await makePlayer(); await learning.openFork(fork);
-  const originalFork = session.activeFork;
-  session.currentTimeMs = 1700000020000;
-  await learning.openFork(fork, true);
-  expect(session.activeFork).toBe(originalFork);
-  expect(session.currentTimeMs).toBe(1700000020000);
-  expect(commands.at(-1)[2]).toEqual({ forceNewWindow: true });
-  expect(commands.at(-1)[1].fsPath).toContain(path.join('windows', 'snapshot_one'));
 });
 
 test('challenge checkpoints snap to exact event time and allow editing without modal prompts', async () => {
@@ -341,4 +369,57 @@ test('restored forks preserve remote media offsets and guard media before it is 
   runInNewContext(sync, { vid: video, audio, webcam });
   expect(audio.currentTime).toBe(18);
   expect(webcam.currentTime).toBe(15);
+});
+
+test('course folder hides only internal metadata and preserves user exclusions', async () => {
+  const { configureCourseFolder } = await import('../src/workspace/CourseEnvironment');
+  const folder = path.join(root, 'project'); await fs.mkdir(path.join(folder, '.vscode'), { recursive: true });
+  await fs.writeFile(path.join(folder, 'flake.nix'), '{}');
+  await fs.writeFile(path.join(folder, '.vscode/settings.json'), '{// keep\n"files.exclude":{"dist":true},"editor.tabSize":4}');
+  await configureCourseFolder(folder, 'Example');
+  const text = await fs.readFile(path.join(folder, '.vscode/settings.json'), 'utf8');
+  const settings = parse(text);
+  expect(text).toContain('// keep');
+  expect(settings['files.exclude'].dist).toBe(true);
+  expect(settings['files.exclude']['.fork-meta.json']).toBe(true);
+  expect(settings['files.exclude']['flake.nix']).toBeUndefined();
+  expect(settings['editor.tabSize']).toBe(4);
+});
+
+test('teacher folder restoration removes a legacy multi-root wrapper', async () => {
+  const lessonFolder = path.join(root, 'teacher-lesson');
+  const starter = path.join(lessonFolder, 'starter');
+  await fs.mkdir(starter, { recursive: true });
+  await fs.writeFile(path.join(lessonFolder, 'lesson.json'), '{"title":"Go lesson"}');
+  await fs.writeFile(path.join(starter, 'flake.nix'), '{}');
+  workspace.workspaceFolders = [{ uri: uri('/other/project') }, { uri: uri(starter) }];
+  workspace.workspaceFile = uri('/old/workspace.code-workspace');
+  const { learning } = await makePlayer(); await learning.restore();
+  expect(commands.at(-1)).toEqual(['vscode.openFolder', uri(starter), { forceNewWindow: false }]);
+});
+
+test('legacy folders without a flake still hide metadata without configuring a broken terminal', async () => {
+  const { configureCourseFolder } = await import('../src/workspace/CourseEnvironment');
+  const folder = path.join(root, 'old-project'); await fs.mkdir(folder);
+  await configureCourseFolder(folder, 'Old lesson');
+  const settings = parse(await fs.readFile(path.join(folder, '.vscode/settings.json'), 'utf8'));
+  expect(settings['files.exclude']['.scrim-workspace.json']).toBe(true);
+  expect(settings['terminal.integrated.defaultProfile.linux']).toBeUndefined();
+});
+
+test('teacher preparation rejects a locked flake whose development shell cannot build', async () => {
+  const { prepareCourseEnvironment } = await import('../src/workspace/CourseEnvironment');
+  const tools = path.join(root, 'tools'); const folder = path.join(root, 'teacher');
+  await fs.mkdir(tools); await fs.mkdir(folder);
+  await fs.writeFile(path.join(folder, 'flake.nix'), '{}');
+  await fs.writeFile(path.join(tools, 'nix'), '#!/bin/sh\nif [ "$3" = "flake" ]; then exit 0; fi\nprintf "%s\\n" "$@" > "$SCRIM_TEST_ARGS"\necho "attribute go_1_22 missing" >&2\nexit 1\n', { mode: 0o755 });
+  const oldPath = process.env.PATH; const oldArgs = process.env.SCRIM_TEST_ARGS;
+  process.env.PATH = tools; process.env.SCRIM_TEST_ARGS = path.join(root, 'args');
+  try {
+    await expect(prepareCourseEnvironment(folder)).rejects.toThrow('attribute go_1_22 missing');
+    expect(await fs.readFile(path.join(root, 'args'), 'utf8')).toContain('--no-update-lock-file\n--command\ntrue');
+  } finally {
+    process.env.PATH = oldPath;
+    if (oldArgs === undefined) delete process.env.SCRIM_TEST_ARGS; else process.env.SCRIM_TEST_ARGS = oldArgs;
+  }
 });

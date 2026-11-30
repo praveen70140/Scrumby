@@ -33,7 +33,7 @@ export async function requireEnvironment(workspacePath: string): Promise<void> {
   }
   try { await run('nix', ['--version'], { timeout: 5000 }); }
   catch { throw new Error('Nix is not available to VS Code. Install Nix, restart VS Code, then run Scrim: Open Course Terminal.'); }
-  try { await run('nix', [...features, 'store', 'ping'], { timeout: 5000 }); }
+  try { await run('nix', [...features, 'store', 'info'], { timeout: 5000 }); }
   catch (error: any) { throw new Error(`Nix cannot access its store. Check that the Nix daemon is running, then retry. ${error.stderr || error.message}`); }
 }
 
@@ -54,7 +54,7 @@ cd -- "$1" || fail 'Snapshot folder is unavailable.'
 command -v nix >/dev/null 2>&1 || fail 'Nix is not installed or is missing from PATH.'
 [ -f flake.nix ] || fail 'This snapshot has no flake.nix.'
 [ -f flake.lock ] || fail 'This older lesson has no flake.lock. Prepare a locked environment in the teacher workspace and record the lesson again.'
-nix --extra-experimental-features 'nix-command flakes' store ping || fail 'Nix cannot access its store. Check the Nix daemon.'
+nix --extra-experimental-features 'nix-command flakes' store info || fail 'Nix cannot access its store. Check the Nix daemon.'
 nix --extra-experimental-features 'nix-command flakes' develop "$2" --no-update-lock-file
 status=$?
 [ "$status" -eq 0 ] || fail "Nix exited with status $status. See the error above."
@@ -69,6 +69,7 @@ export function courseSettings(workspacePath: string, label: string): Record<str
     'terminal.integrated.profiles.osx': { [profileName]: profile },
     'terminal.integrated.defaultProfile.osx': profileName,
     'terminal.integrated.cwd': workspacePath,
+    'files.exclude': { '.fork-meta.json': true, '.scrim-workspace.json': true, '.scrim-session.json': true, '.vscode/scrim-course-terminal.sh': true },
     'window.title': `${label} — ${'${activeEditorShort}'} — Scrimba`,
   };
 }
@@ -81,7 +82,7 @@ export function mergeCourseSettings(text: string, settings: Record<string, unkno
     throw new Error('Cannot configure course terminal: the settings file must contain a valid JSON object.');
   }
   for (const [key, value] of Object.entries(settings)) {
-    const entries = key.startsWith('terminal.integrated.profiles.')
+    const entries = (key.startsWith('terminal.integrated.profiles.') || key === 'files.exclude')
       ? Object.entries(value as Record<string, unknown>).map(([name, profile]) => ({ keys: [...prefix, key, name], value: profile }))
       : [{ keys: [...prefix, key], value }];
     for (const entry of entries) text = applyEdits(text, modify(text, entry.keys, entry.value, { formattingOptions: { insertSpaces: true, tabSize: 2 } }));
@@ -90,12 +91,13 @@ export function mergeCourseSettings(text: string, settings: Record<string, unkno
 }
 
 export async function configureCourseFolder(workspacePath: string, label: string): Promise<void> {
-  if (!(await hasFile(path.join(workspacePath, 'flake.nix')))) return;
+  const hasFlake = await hasFile(path.join(workspacePath, 'flake.nix'));
   const settingsPath = path.join(workspacePath, '.vscode', 'settings.json');
   const existing = await hasFile(settingsPath) ? await fs.readFile(settingsPath, 'utf8') : '{}';
-  const updated = mergeCourseSettings(existing, courseSettings(workspacePath, label));
+  const settings = courseSettings(workspacePath, label);
+  const updated = mergeCourseSettings(existing, hasFlake ? settings : { 'files.exclude': settings['files.exclude'] });
   await fs.mkdir(path.dirname(settingsPath), { recursive: true });
-  await fs.writeFile(path.join(workspacePath, '.vscode', 'scrim-course-terminal.sh'), terminalLauncher, { mode: 0o644 });
+  if (hasFlake) await fs.writeFile(path.join(workspacePath, '.vscode', 'scrim-course-terminal.sh'), terminalLauncher, { mode: 0o644 });
   await fs.writeFile(settingsPath, updated);
 }
 
@@ -108,7 +110,12 @@ export async function prepareCourseEnvironment(workspacePath: string): Promise<v
     if (!(await hasFile(path.join(workspacePath, 'flake.lock')))) {
       await fs.writeFile(path.join(workspacePath, 'flake.lock'), JSON.stringify({ nodes: { root: {} }, root: 'root', version: 7 }, null, 2));
     }
+    // A lockfile alone does not prove the requested packages exist or the shell builds.
+    await run('nix', [...features, 'develop', pathFlake(workspacePath), '--no-update-lock-file', '--command', 'true'], {
+      cwd: workspacePath, timeout: 300000, maxBuffer: 4 * 1024 * 1024,
+    });
+    await configureCourseFolder(workspacePath, path.basename(workspacePath));
   } catch (error: any) {
-    throw new Error(`Could not prepare the course lockfile. Install Nix and resolve flake errors before recording. ${error.stderr || error.message}`);
+    throw new Error(`Could not prepare the course environment. Install Nix and resolve flake errors before recording. ${error.stderr || error.message}`);
   }
 }

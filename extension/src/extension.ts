@@ -227,49 +227,7 @@ export async function activate(context: vscode.ExtensionContext) {
       
       myCoursesProvider.refresh();
       
-      // Add the starter folder to the VS Code workspace so the Explorer shows the files.
-      // If VS Code already has workspace folders open (multi-root), updateWorkspaceFolders
-      // adds it without a reload. If there are no folders yet, we must use openFolder
-      // which will reload the window — that's unavoidable (VS Code requires it), but the
-      // extension will reactivate and the user can then start recording normally.
-      const existingFolders = vscode.workspace.workspaceFolders;
-      if (existingFolders && existingFolders.length > 0) {
-        // Multi-root: add starter alongside existing folders (no reload)
-        const alreadyAdded = existingFolders.some(f => f.uri.fsPath === starterUri.fsPath);
-        if (!alreadyAdded) {
-          // Remove any other scrimba starter folders first (highest index first)
-          const removeIndexes = existingFolders
-            .map((f, i) => ({ f, i }))
-            .filter(({ f }) =>
-              f.uri.fsPath.includes(path.join('.scrimba', 'courses')) && f.uri.fsPath.endsWith('starter')
-            )
-            .map(({ i }) => i)
-            .reverse();
-          for (const idx of removeIndexes) {
-            vscode.workspace.updateWorkspaceFolders(idx, 1);
-          }
-          vscode.workspace.updateWorkspaceFolders(
-            vscode.workspace.workspaceFolders?.length ?? 0,
-            0,
-            { uri: starterUri, name: title }
-          );
-        }
-        // Open the best file to edit (prefer index.js over flake.nix etc.)
-        const preferredNames = ['index.js', 'main.js', 'index.ts', 'main.ts', 'index.py', 'main.py', 'main.rs', 'main.go'];
-        const allFiles = fs.readdirSync(starterUri.fsPath).filter((f: string) => !f.startsWith('.') && fs.statSync(path.join(starterUri.fsPath, f)).isFile());
-        const fileToOpen = preferredNames.find(n => allFiles.includes(n)) || allFiles[0];
-        if (fileToOpen) {
-          try {
-            const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(starterUri, fileToOpen));
-            await vscode.window.showTextDocument(doc, { preview: false });
-          } catch {}
-        }
-      } else {
-        // No workspace open yet — openFolder is unavoidable (VS Code must reload to open a folder).
-        // The extension will reactivate after reload; user can then start recording.
-        await vscode.commands.executeCommand('vscode.openFolder', starterUri, { forceNewWindow: false });
-        return; // Extension host will restart, remaining code won't run
-      }
+      if (!await learningWorkspace.openTeacherFolder(starterUri, title)) return;
       vscode.window.showInformationMessage(`Lesson "${title}" created. You can now start recording.`);
     }),
 
@@ -447,6 +405,12 @@ export async function activate(context: vscode.ExtensionContext) {
       }
     }),
 
+    vscode.commands.registerCommand('scrim.openTeacherWorkspace', async (item?: any) => {
+      if (!item?.courseId || !item?.lessonId) return;
+      const title = await WorkspaceManager.getLessonTitle(item.courseId, item.lessonId);
+      await learningWorkspace.openTeacherFolder(vscode.Uri.file(Paths.getStarterDir(item.courseId, item.lessonId)), title);
+    }),
+
     vscode.commands.registerCommand('scrim.startRecording', async (item?: any) => {
       if (session.isRecording) {
         vscode.window.showWarningMessage('Recording already in progress.');
@@ -491,6 +455,8 @@ export async function activate(context: vscode.ExtensionContext) {
         return;
       }
       
+      if (!await learningWorkspace.openTeacherFolder(vscode.Uri.file(path.join(lessonDir, 'starter')), 'Teacher workspace')) return;
+
       const fsNode = require('fs/promises');
       try {
         const metaStr = await fsNode.readFile(path.join(lessonDir, 'lesson.json'), 'utf8');

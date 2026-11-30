@@ -31,6 +31,7 @@ export class LessonTreeItem extends vscode.TreeItem {
   ) {
     super(label, collapsibleState);
     this.contextValue = 'lesson';
+    this.command = { command: 'scrim.openTeacherWorkspace', title: 'Open Lesson Folder', arguments: [this] };
     this.iconPath = new vscode.ThemeIcon(iconId || 'play-circle');
     this.description = description;
     this.tooltip = `Lesson ID: ${lessonId}`;
