@@ -16,6 +16,11 @@ const uri = (filename: string): any => ({ fsPath: filename, scheme: 'file' });
 let settings: Record<string, any>;
 let commands: any[];
 let terminals: any[];
+let authorInputs: Array<string | undefined>;
+let authorSkip: string | undefined;
+let authorAction: string | undefined;
+let authorMessages: string[];
+let onAuthorPrompt: (() => void) | undefined;
 const folderChanges = new Emitter();
 const workspace: any = {
   isTrusted: true, workspaceFolders: [], workspaceFile: undefined,
@@ -44,8 +49,12 @@ mock.module('vscode', () => ({
   window: {
     get terminals() { return terminals; },
     createTerminal: (options: any) => { const t = { creationOptions: options, show() {} }; terminals.push(t); return t; },
-    showTextDocument: async () => {}, showInformationMessage: async () => undefined,
-    showWarningMessage: async () => undefined, showErrorMessage: async () => undefined,
+    showTextDocument: async () => {},
+    showInputBox: async () => { onAuthorPrompt?.(); return authorInputs.shift(); },
+    showQuickPick: async () => authorSkip,
+    showInformationMessage: async (message: string) => { authorMessages.push(message); return undefined; },
+    showWarningMessage: async (message: string) => { authorMessages.push(message); return authorAction; },
+    showErrorMessage: async () => undefined,
     withProgress: async (_options: any, fn: () => any) => fn(),
   },
 }));
@@ -95,6 +104,7 @@ beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'scrim workspace '));
   Paths.getBaseDir = () => root;
   cleanup = []; settings = {}; commands = []; terminals = [];
+  authorInputs = []; authorMessages = []; authorSkip = undefined; authorAction = undefined; onAuthorPrompt = undefined;
   workspace.isTrusted = true; workspace.workspaceFolders = []; workspace.workspaceFile = undefined;
 });
 afterEach(async () => {
@@ -207,6 +217,7 @@ test('separate-window action opens the folder directly and leaves current playba
 test('teacher opens only the starter folder and configures its own terminal', async () => {
   const starter = path.join(root, 'starter'); await fs.mkdir(starter);
   await fs.writeFile(path.join(starter, 'flake.nix'), '{}');
+  await fs.writeFile(path.join(starter, 'flake.lock'), '{}');
   workspace.workspaceFolders = [{ uri: uri('/other/project') }];
   const { learning } = await makePlayer();
   expect(await learning.openTeacherFolder(uri(starter), 'Go lesson')).toBe(false);
@@ -392,6 +403,7 @@ test('teacher folder restoration removes a legacy multi-root wrapper', async () 
   await fs.mkdir(starter, { recursive: true });
   await fs.writeFile(path.join(lessonFolder, 'lesson.json'), '{"title":"Go lesson"}');
   await fs.writeFile(path.join(starter, 'flake.nix'), '{}');
+  await fs.writeFile(path.join(starter, 'flake.lock'), '{}');
   workspace.workspaceFolders = [{ uri: uri('/other/project') }, { uri: uri(starter) }];
   workspace.workspaceFile = uri('/old/workspace.code-workspace');
   const { learning } = await makePlayer(); await learning.restore();
@@ -422,4 +434,77 @@ test('teacher preparation rejects a locked flake whose development shell cannot 
     process.env.PATH = oldPath;
     if (oldArgs === undefined) delete process.env.SCRIM_TEST_ARGS; else process.env.SCRIM_TEST_ARGS = oldArgs;
   }
+});
+
+test('a new teacher folder resolves and validates its environment before opening and leaves an existing lock alone', async () => {
+  const tools = path.join(root, 'tools'); const folder = path.join(root, 'starter');
+  await fs.mkdir(tools); await fs.mkdir(folder);
+  await fs.writeFile(path.join(folder, 'flake.nix'), '{}');
+  await fs.writeFile(path.join(tools, 'nix'), '#!/bin/sh\nprintf "%s\\n" "$3" >> "$SCRIM_TEST_ARGS"\nexit 0\n', { mode: 0o755 });
+  const oldPath = process.env.PATH; const oldArgs = process.env.SCRIM_TEST_ARGS;
+  process.env.PATH = tools; process.env.SCRIM_TEST_ARGS = path.join(root, 'calls');
+  try {
+    const { learning } = await makePlayer();
+    await learning.openTeacherFolder(uri(folder), 'New lesson');
+    expect(await fs.readFile(path.join(root, 'calls'), 'utf8')).toBe('flake\ndevelop\n');
+    const lock = await fs.readFile(path.join(folder, 'flake.lock'), 'utf8');
+    expect(JSON.parse(lock).version).toBe(7);
+    expect(commands.at(-1)).toEqual(['vscode.openFolder', uri(folder), { forceNewWindow: false }]);
+    await learning.openTeacherFolder(uri(folder), 'New lesson');
+    expect(await fs.readFile(path.join(folder, 'flake.lock'), 'utf8')).toBe(lock);
+    expect(await fs.readFile(path.join(root, 'calls'), 'utf8')).toBe('flake\ndevelop\n');
+  } finally {
+    process.env.PATH = oldPath;
+    if (oldArgs === undefined) delete process.env.SCRIM_TEST_ARGS; else process.env.SCRIM_TEST_ARGS = oldArgs;
+  }
+});
+
+describe('challenge authoring command', () => {
+  test('explains an inactive recording and offers to start one without creating a checkpoint', async () => {
+    const { addChallengeHere } = await import('../src/recorder/ChallengeAuthoring');
+    authorAction = 'Start Recording';
+    await addChallengeHere(() => undefined);
+    expect(authorMessages[0]).toContain('red REC timer');
+    expect(commands).toEqual([['scrim.startRecording']]);
+  });
+
+  test('adds an automatic challenge and confirms it was saved', async () => {
+    const { addChallengeHere } = await import('../src/recorder/ChallengeAuthoring');
+    const recorder = { addChallenge: mock(() => {}) };
+    authorInputs = ['  Implement Add  ', 'go test -run TestAdd .', 'Return a + b'];
+    authorSkip = 'No, require completion';
+    await addChallengeHere(() => recorder);
+    expect(recorder.addChallenge).toHaveBeenCalledTimes(1);
+    expect(recorder.addChallenge.mock.calls[0].slice(1)).toEqual(['Implement Add', 'go test -run TestAdd .', 'Return a + b', false]);
+    expect(authorMessages.at(-1)).toContain('Challenge added');
+  });
+
+  test('empty optional fields create a manual, skippable challenge', async () => {
+    const { addChallengeHere } = await import('../src/recorder/ChallengeAuthoring');
+    const recorder = { addChallenge: mock(() => {}) };
+    authorInputs = ['Explain the output', '', '']; authorSkip = 'Yes, allow skipping';
+    await addChallengeHere(() => recorder);
+    expect(recorder.addChallenge.mock.calls[0].slice(1)).toEqual(['Explain the output', '', '', true]);
+  });
+
+  test('cancelling any prompt never creates a challenge', async () => {
+    const { addChallengeHere } = await import('../src/recorder/ChallengeAuthoring');
+    for (const inputs of [[undefined], ['Task', undefined], ['Task', '', undefined], ['Task', '', '']]) {
+      const recorder = { addChallenge: mock(() => {}) };
+      authorInputs = inputs; authorSkip = undefined;
+      await addChallengeHere(() => recorder);
+      expect(recorder.addChallenge).not.toHaveBeenCalled();
+    }
+  });
+
+  test('a stopped recording cannot receive the pending checkpoint', async () => {
+    const { addChallengeHere } = await import('../src/recorder/ChallengeAuthoring');
+    const recorder = { addChallenge: mock(() => {}) };
+    let active: typeof recorder | undefined = recorder;
+    onAuthorPrompt = () => { active = undefined; };
+    authorInputs = ['Task', '', '']; authorSkip = 'No, require completion';
+    await addChallengeHere(() => active);
+    expect(recorder.addChallenge).not.toHaveBeenCalled();
+    expect(authorMessages.at(-1)).toContain('recording ended or changed');
+  });
 });

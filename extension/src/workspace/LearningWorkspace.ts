@@ -7,7 +7,7 @@ import { PlayerPanel } from '../ui/PlayerPanel';
 import { ForkInfo, ScrimSession } from '../core/ScrimSession';
 import { Paths } from '../utils/Paths';
 import { WorkspaceManager } from './WorkspaceManager';
-import { configureCourseFolder, hasFile } from './CourseEnvironment';
+import { configureCourseFolder, hasFile, prepareCourseEnvironment } from './CourseEnvironment';
 import { NixManager } from './NixManager';
 
 interface SavedLesson {
@@ -38,7 +38,13 @@ export class LearningWorkspace implements vscode.Disposable {
 
   public async openTerminal(): Promise<void> {
     if (this.session.activeFork) await this.nix.activate(this.session.activeFork.forkPath);
-    else if (vscode.workspace.workspaceFolders?.length === 1) await this.nix.activate(vscode.workspace.workspaceFolders[0].uri.fsPath);
+    else if (vscode.workspace.workspaceFolders?.length === 1) {
+      const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+      if (path.basename(folder) === 'starter' && await hasFile(path.join(folder, '..', 'lesson.json'))) {
+        await this.prepareTeacherFolder(folder);
+      }
+      await this.nix.activate(folder);
+    }
     else vscode.window.showInformationMessage('Open a lesson project folder first.');
   }
 
@@ -87,12 +93,20 @@ export class LearningWorkspace implements vscode.Disposable {
   /** Return false when opening the folder will restart the extension host. */
   public async openTeacherFolder(uri: vscode.Uri, label: string): Promise<boolean> {
     await this.persist();
+    await this.prepareTeacherFolder(uri.fsPath);
     await configureCourseFolder(uri.fsPath, label);
     if (!this.isOpenFolder(uri.fsPath)) {
       await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: false });
       return false;
     }
     return true;
+  }
+
+  private async prepareTeacherFolder(folder: string): Promise<void> {
+    if (!vscode.workspace.isTrusted || !await hasFile(path.join(folder, 'flake.nix')) ||
+      await hasFile(path.join(folder, 'flake.lock'))) return;
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Preparing teacher course environment...' },
+      () => prepareCourseEnvironment(folder));
   }
 
   private async openSeparateFork(uri: vscode.Uri): Promise<void> {

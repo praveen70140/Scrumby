@@ -1,3 +1,4 @@
+import { addChallengeHere } from './recorder/ChallengeAuthoring';
 import { LearningWorkspace } from './workspace/LearningWorkspace';
 import * as vscode from 'vscode';
 import * as path from 'path';
@@ -539,18 +540,8 @@ export async function activate(context: vscode.ExtensionContext) {
       if (label) recorder.addChapter(label);
     }),
 
-    vscode.commands.registerCommand('scrim.addChallenge', async () => {
-      if (!session.isRecording || !recorder) return;
-      const prompt = await vscode.window.showInputBox({ prompt: 'Challenge prompt' });
-      if (!prompt) return;
-      const testCmd = await vscode.window.showInputBox({
-        prompt: 'Test command to verify challenge (leave empty for manual check)',
-        placeHolder: 'e.g. npm test or bun test'
-      });
-      const hint = await vscode.window.showInputBox({ prompt: 'Optional hint (leave empty for none)' });
-      const skipChoice = await vscode.window.showQuickPick(['No, require completion', 'Yes, allow skipping'], { placeHolder: 'Can students skip this challenge?' });
-      recorder.addChallenge('ch-' + Date.now(), prompt, testCmd ?? '', hint ?? '', skipChoice === 'Yes, allow skipping');
-    }),
+    vscode.commands.registerCommand('scrim.addChallenge', () =>
+      addChallengeHere(() => session.isRecording ? recorder : undefined)),
 
     // ── Playback ─────────────────────────────────────────────────────────────
     vscode.commands.registerCommand('scrim.togglePlayPause', () => {
