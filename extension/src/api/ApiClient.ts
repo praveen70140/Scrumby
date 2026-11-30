@@ -3,6 +3,13 @@ import { Course, Lesson } from '@scrimba-clone/shared';
 import * as http from 'http';
 import * as https from 'https';
 
+export interface AccountProfile {
+  id: string;
+  username: string;
+  email: string;
+  role: string;
+}
+
 export class ApiClient {
   private get baseUrl() {
     const config = vscode.workspace.getConfiguration('scrim');
@@ -61,7 +68,12 @@ export class ApiClient {
             vscode.commands.executeCommand('scrim.login');
             reject(new Error(`API Error: 401 Unauthorized`));
           } else {
-            reject(new Error(`API Error: ${res.statusCode} ${res.statusMessage}`));
+            let message = `API Error: ${res.statusCode} ${res.statusMessage}`;
+            try {
+              const error = JSON.parse(data);
+              if (typeof error.error === 'string') message = error.error;
+            } catch { /* Use the HTTP status if the response is not JSON. */ }
+            reject(new Error(message));
           }
         });
         res.on('error', reject);
@@ -72,7 +84,13 @@ export class ApiClient {
         });
       });
 
-      req.on('error', reject);
+      req.setTimeout(15000, () => req.destroy(new Error('The server took too long to respond. Please try again.')));
+      req.on('error', error => {
+        const code = (error as NodeJS.ErrnoException).code;
+        reject(new Error(code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'ECONNRESET'
+          ? 'Unable to reach the server. Check your connection and the Scrim API URL, then try again.'
+          : error.message));
+      });
       if (bodyData) {
         req.write(bodyData);
       }
@@ -80,12 +98,25 @@ export class ApiClient {
     });
   }
 
-  public async login(email: string, password: string): Promise<{ token: string; user: any }> {
-    return this.request<{ token: string; user: any }>('POST', '/auth/login', { email, password }, false);
+  public async login(identifier: string, password: string): Promise<{ token: string; user: any }> {
+    return this.request<{ token: string; user: any }>('POST', '/auth/login', { identifier, password }, false);
   }
 
-  public async register(email: string, username: string, password: string): Promise<{ token: string; user: any }> {
-    return this.request<{ token: string; user: any }>('POST', '/auth/register', { email, username, password }, false);
+  public async register(email: string, username: string, password: string, role: 'student' | 'teacher'): Promise<{ token: string; user: any }> {
+    return this.request<{ token: string; user: any }>('POST', '/auth/register', { email, username, password, role }, false);
+  }
+
+  public getAccount(): Promise<AccountProfile> {
+    return this.request('GET', '/auth/me');
+  }
+
+  public updateAccount(changes: { username?: string; email?: string; newPassword?: string; currentPassword: string }): Promise<{ token: string; user: AccountProfile }> {
+    // A rejected current password is a form error, rather than a new login flow.
+    return this.request('PATCH', '/auth/me', changes, false);
+  }
+
+  public deleteAccount(currentPassword: string): Promise<{ success: boolean }> {
+    return this.request('DELETE', '/auth/me', { currentPassword, confirmation: 'DELETE' }, false);
   }
 
   public async getCourses(): Promise<Course[]> {

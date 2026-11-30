@@ -16,6 +16,9 @@ import { BrowserPreviewPanel } from './ui/BrowserPreviewPanel';
 import { StatusBar } from './ui/StatusBar';
 import { ApiClient } from './api/ApiClient';
 import { Auth } from './api/Auth';
+import { AuthPanel } from './ui/AuthPanel';
+import { MyAccountViewProvider } from './ui/MyAccountView';
+import { ManageAccountPanel } from './ui/ManageAccountPanel';
 
 export async function activate(context: vscode.ExtensionContext) {
   console.log('Scrimba Clone Extension activated');
@@ -23,31 +26,27 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const apiClient = new ApiClient();
   const auth = new Auth(context.secrets, apiClient);
+  context.subscriptions.push(auth);
   // Do not block command registration on SecretStorage initialization. If the
   // development host cannot access its secret store, the extension should
   // still activate so commands such as Scrim: Register remain available.
-  void auth.init().catch(error => {
+  const authReady = auth.init().catch(error => {
     console.error('[Scrimba] Failed to restore authentication state:', error);
   });
+  const authPanel = new AuthPanel(apiClient, auth, authReady);
+  context.subscriptions.push(authPanel);
+  const manageAccountPanel = new ManageAccountPanel(apiClient, auth, authReady);
+  const myAccountProvider = new MyAccountViewProvider(apiClient, auth);
+  context.subscriptions.push(
+    manageAccountPanel,
+    myAccountProvider,
+    vscode.window.registerWebviewViewProvider('scrim.myAccount', myAccountProvider),
+    vscode.commands.registerCommand('scrim.manageAccount', () => manageAccountPanel.show())
+  );
 
   // Install the auth command before initializing optional UI components. If a
   // later component fails during activation, the command remains usable.
-  context.subscriptions.push(vscode.commands.registerCommand('scrim.register', async () => {
-    const email = await vscode.window.showInputBox({ prompt: 'Email' });
-    if (!email) return;
-    const username = await vscode.window.showInputBox({ prompt: 'Username' });
-    if (!username) return;
-    const password = await vscode.window.showInputBox({ prompt: 'Password', password: true });
-    if (!password) return;
-    try {
-      const res = await apiClient.register(email, username, password);
-      if (!res?.token) throw new Error('No token received from backend. Check if the server is running properly.');
-      await auth.setToken(res.token);
-      vscode.window.showInformationMessage(`Registered and logged in as ${res.user?.username}`);
-    } catch (e: any) {
-      vscode.window.showErrorMessage('Registration failed: ' + e.message);
-    }
-  }));
+  context.subscriptions.push(vscode.commands.registerCommand('scrim.register', () => authPanel.show('signup')));
 
   const session = new ScrimSession();
   const stateManager = new StateManager(session);
@@ -67,6 +66,16 @@ export async function activate(context: vscode.ExtensionContext) {
   const myLearningProvider = new MyLearningViewProvider(apiClient);
   const myCoursesProvider = new MyCoursesViewProvider();
   const myForksProvider = new MyForksViewProvider();
+
+  context.subscriptions.push(
+    vscode.window.registerTreeDataProvider('scrim.auth', { getTreeItem: item => item, getChildren: () => [] }),
+    auth.onDidChange(() => {
+      catalogProvider.refresh();
+      myLearningProvider.refresh();
+      myCoursesProvider.refresh();
+      myForksProvider.refresh();
+    })
+  );
   
   vscode.window.registerTreeDataProvider('scrim.catalog', catalogProvider);
   vscode.window.registerTreeDataProvider('scrim.myLearning', myLearningProvider);
@@ -81,24 +90,10 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
 
     // ── External ─────────────────────────────────────────────────────────────────
-    vscode.commands.registerCommand('scrim.login', async () => {
-      const email = await vscode.window.showInputBox({ prompt: 'Email' });
-      if (!email) { return; }
-      const password = await vscode.window.showInputBox({ prompt: 'Password', password: true });
-      if (!password) { return; }
-      try {
-        const res = await apiClient.login(email, password);
-        if (!res || !res.token) {
-          throw new Error('No token received from backend.');
-        }
-        await auth.setToken(res.token);
-        vscode.window.showInformationMessage(`Logged in as ${res.user?.email}`);
-      } catch (e: any) {
-        vscode.window.showErrorMessage('Login failed: ' + e.message);
-      }
-    }),
+    vscode.commands.registerCommand('scrim.login', () => authPanel.show('login')),
 
     vscode.commands.registerCommand('scrim.logout', async () => {
+      await authReady;
       await auth.clearToken();
       vscode.window.showInformationMessage('Logged out.');
     }),

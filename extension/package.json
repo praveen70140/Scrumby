@@ -109,6 +109,10 @@
         "title": "Scrim: Logout"
       },
       {
+        "command": "scrim.manageAccount",
+        "title": "Scrim: Manage Account"
+      },
+      {
         "command": "scrim.editCourseMetadata",
         "title": "Scrim: Edit Course Details",
         "icon": "$(gear)"
@@ -259,31 +263,53 @@
     "views": {
       "scrim-sidebar": [
         {
+          "id": "scrim.auth",
+          "name": "Scrim",
+          "type": "tree",
+          "when": "!scrim.isLoggedIn"
+        },
+        {
           "id": "scrim.catalog",
           "name": "Course Catalog",
-          "type": "tree"
+          "type": "tree",
+          "when": "scrim.isLoggedIn && scrim.userRole == student"
         },
         {
           "id": "scrim.myLearning",
           "name": "My Learning",
-          "type": "tree"
+          "type": "tree",
+          "when": "scrim.isLoggedIn && scrim.userRole == student"
         },
         {
           "id": "scrim.myCourses",
           "name": "My Courses (Teacher)",
-          "type": "tree"
+          "type": "tree",
+          "when": "scrim.isLoggedIn && scrim.userRole == teacher"
         },
         {
           "id": "scrim.myForks",
           "name": "My Workspaces",
-          "type": "tree"
+          "type": "tree",
+          "when": "scrim.isLoggedIn && scrim.userRole == student"
+        },
+        {
+          "id": "scrim.myAccount",
+          "name": "My Account",
+          "type": "webview",
+          "when": "scrim.isLoggedIn && (scrim.userRole == student || scrim.userRole == teacher)"
         }
       ]
     },
     "viewsWelcome": [
       {
+        "view": "scrim.auth",
+        "contents": "Welcome to Scrimba! Please use an account to proceed\n\n[Sign Up](command:scrim.register)\n[Login](command:scrim.login)",
+        "when": "!scrim.isLoggedIn"
+      },
+      {
         "view": "scrim.myCourses",
-        "contents": "No courses yet.\n[Create Your First Course](command:scrim.newCourse)\n\nYou need to be logged in to create courses.\n[Login](command:scrim.login) or [Register](command:scrim.register)"
+        "contents": "No courses yet.\n[Create Your First Course](command:scrim.newCourse)",
+        "when": "scrim.isLoggedIn && scrim.userRole == teacher"
       }
     ],
     "configuration": {
