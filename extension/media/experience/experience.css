@@ -482,15 +482,6 @@ code {
 :root { --radius:12px; }
 body:not(.sidebar) { padding:24px 32px 48px; }
 .page { max-width:1180px; margin:auto; }
-.location-shell { display:flex; align-items:center; gap:24px; border-bottom:1px solid var(--line); padding:0 0 18px; flex-wrap:wrap; }
-.location-brand { display:flex; flex-direction:column; gap:2px; }
-.location-brand strong { font-size:23px; letter-spacing:-1px; }
-.brand-dot { color:var(--vscode-textLink-foreground); font-size:12px; padding-left:4px; }
-.mode-label { font-size:9px; letter-spacing:1.8px; color:var(--muted); }
-.global-nav { display:flex; gap:5px; flex:1; }
-.global-nav button { background:transparent; color:var(--muted); border-radius:8px; padding:9px 15px; }
-.global-nav button[aria-current=page] { background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground); box-shadow:inset 0 -2px var(--vscode-focusBorder); }
-.identity-chip { color:var(--muted); font-size:11px; }
 .location-path { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:18px 0 26px; font-size:12px; }
 .location-path [aria-current=page] { color:var(--fg); font-weight:600; }
 .path-separator { color:var(--muted); opacity:.55; }
@@ -522,8 +513,8 @@ h1 { font-size:32px; font-weight:650; letter-spacing:-1px; }
 .dev-switch label { flex:1; min-width:180px; font-size:11px; }
 .dev-switch select { display:block; width:100%; margin-top:4px; }
 .dev-switch small { flex-basis:100%; }
-.sidebar .dev-switch { display:block; padding:10px; margin:14px 0; }
-.sidebar .mode-label { margin:4px 0 18px; }
-@media (max-width:780px) { body:not(.sidebar) { padding:18px; } .record-layout { grid-template-columns:1fr; } .session-guide { order:2; } .location-shell { gap:14px; } .global-nav { order:3; flex-basis:100%; } .identity-chip { margin-left:auto; } h1 { font-size:27px; } .setup-step { gap:12px; } }
+.sidebar footer .dev-switch { display:block; padding:0; margin:4px 0 0; border:0; background:transparent; }
+.sidebar footer .dev-switch .eyebrow { display:none; }
+.sidebar footer .dev-switch label { font-size:11px; }
+@media (max-width:780px) { body:not(.sidebar) { padding:18px; } .record-layout { grid-template-columns:1fr; } .session-guide { order:2; } h1 { font-size:27px; } .setup-step { gap:12px; } }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important; transition:none!important; animation:none!important; } }
-@media (forced-colors:active) { .global-nav button[aria-current=page] { border:2px solid Highlight; } }

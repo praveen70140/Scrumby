@@ -127,7 +127,7 @@ test('the real lesson player script initializes and displays inline check and co
 test('recording setup has an explicit location, separate preparation, and a custom flake option', () => {
   const runtime = documentRuntime('media/experience/experience.js');
   runtime.send({ type: 'data', data: fixture(teacher), route: { page: 'record', courseId: 'course', lessonId: 'lesson' } });
-  assert.match(runtime.app.innerHTML, /TEACHER STUDIO/);
+  assert.doesNotMatch(runtime.app.innerHTML, /TEACHER STUDIO|global-nav|identity-chip/);
   assert.match(runtime.app.innerHTML, /aria-label="You are here"/);
   assert.match(runtime.app.innerHTML, /aria-current="page">Recording setup/);
   assert.match(runtime.app.innerHTML, /Prepare environment/);
@@ -157,9 +157,11 @@ test('development account selection is available while signed out and follows th
   const development = { enabled: true, users: [teacher, student], error: '' };
   const runtime = documentRuntime('media/experience/experience.js');
   runtime.send({ type: 'data', data: { development }, route: { page: 'learn' } });
-  assert.match(runtime.app.innerHTML, /Development · passwordless/);
-  assert.match(runtime.app.innerHTML, /value="student"/);
+  assert.doesNotMatch(runtime.app.innerHTML, /Development · passwordless|Switch account/);
   const sidebar = documentRuntime('media/experience/sidebar.js');
+  sidebar.send({ type: 'state', profile: teacher, status, development });
+  assert.match(sidebar.app.innerHTML, /Development · passwordless/);
+  assert.match(sidebar.app.innerHTML, /value="student"/);
   sidebar.send({ type: 'state', profile: teacher, status, development, route: { page: 'record' } });
   assert.match(sidebar.app.innerHTML, /data-page="courses" aria-current="page"/);
   sidebar.send({ type: 'state', profile: teacher, status, development, route: { page: 'workspaces' } });

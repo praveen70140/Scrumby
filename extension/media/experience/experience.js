@@ -127,24 +127,17 @@ function marker() {
   const meta = hidden('timestampMs', route.markerTimeMs ?? status.elapsedMs) + hidden('recordingStartedAt', route.recordingStartedAt ?? status.recordingStartedAt);
   return title('Recording continues while you edit', 'Add a challenge', `Attached at ${time(route.markerTimeMs ?? status.elapsedMs)}. This time stays fixed while you write.`) + form('challenge', meta + area('Student prompt', 'prompt', '', 'Describe what the student should change or build.') + area('Hint (optional)', 'hint') + fields('Test command (optional)', 'testCmd', '', 'Leave blank for manual completion. Commands run inside the course environment.') + fields('Time limit in seconds', 'timeLimitS', '30', '', 'number') + '<label><span><input type="checkbox" name="allowSkip"> Allow students to skip this challenge</span></label><details><summary>Student preview</summary><div class="hero"><strong>Challenge</strong><p id="prompt-preview">Your prompt will appear here.</p><small id="check-preview">Students mark this challenge complete manually.</small></div></details>', 'Add challenge at this time');
 }
-function developmentSwitcher() {
-  const dev = data.development;
-  if (!dev?.enabled) return '';
-  return `<div class="dev-switch"><span class="eyebrow">Development · passwordless</span><label>Switch account<select data-dev-account aria-label="Development account"><option value="">Choose teacher or student…</option>${dev.users.map(u => `<option value="${esc(u.id)}" ${u.id === data.profile?.id ? 'selected' : ''}>${esc(u.username)} · ${esc(u.role)} · ${esc(u.email)}</option>`).join('')}</select></label>${dev.error ? `<small role="status">${esc(dev.error)}</small>` : ''}</div>`;
-}
 function locationHeader(teacher) {
   const c = course(), l = lesson();
   const workspace = route.page === 'workspaces';
   const root = teacher ? 'studio' : 'learn';
-  const current = workspace ? 'workspaces' : route.page === 'settings' ? 'settings' : !teacher && ['browse', 'course'].includes(route.page) ? 'browse' : root;
-  const items = [[root, teacher ? 'Studio' : 'Learn'], ...(!teacher ? [['browse', 'Browse']] : []), ['workspaces', 'Workspaces'], ['settings', 'Settings']];
   const crumbs = [nav(teacher ? 'Studio' : 'Learn', root, {}, 'link')];
   if (c && !workspace) crumbs.push(nav(c.title, 'course', { courseId: c.id }, 'link'));
   if (l && !workspace && route.page !== 'course') crumbs.push(nav(l.title, 'lesson', { courseId: c.id, lessonId: l.id }, 'link'));
   const name = ({ record: 'Recording setup', challenge: 'Challenge', 'new-course': 'New course', 'new-lesson': 'New lesson', courses: 'Your courses', workspaces: 'Workspaces', settings: 'Settings' })[route.page];
   if (name) crumbs.push(`<span aria-current="page">${esc(name)}</span>`);
   else if (crumbs.length) crumbs[crumbs.length - 1] = crumbs[crumbs.length - 1].replace('<button ', '<button aria-current="page" ');
-  return `<div class="location-shell"><div class="location-brand"><strong>scrimba<span class="brand-dot">●</span></strong><span class="mode-label">${teacher ? 'TEACHER STUDIO' : 'STUDENT SPACE'}</span></div><nav class="global-nav" aria-label="Main navigation">${items.map(([page, label]) => `<button data-route="${esc(JSON.stringify({ page }))}" ${page === current ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</nav><span class="identity-chip">${esc(data.profile.username)} · ${teacher ? 'Teacher' : 'Student'}</span></div><nav class="location-path" aria-label="You are here">${crumbs.join('<span class="path-separator" aria-hidden="true">/</span>')}</nav>`;
+  return `<nav class="location-path" aria-label="You are here">${crumbs.join('<span class="path-separator" aria-hidden="true">/</span>')}</nav>`;
 }
 let followLogs = true;
 function environmentView() {
@@ -166,7 +159,7 @@ function updateEnvironment(state) {
 function settings() { return title('Your setup', 'Scrimba settings', 'Account details and environment configuration.') + `<div class="hero"><h2>${esc(data.profile?.username)}</h2><p class="muted">${esc(data.profile?.email)} · ${esc(data.profile?.role)}</p><div class="actions">${button('Manage account', 'account', {}, 'primary')}${button('Sign out', 'logout', {}, 'quiet')}</div></div>` + section('Course environment', `<p>Course terminals and checks use the lesson’s locked Nix environment.</p><div class="actions">${button('Course environment details', 'retry-environment')}${button('Open extension settings', 'settings')}</div>`) + section('On this device', `<p class="muted">Playback history and workspaces are stored locally. Course completion is saved to your account.</p><p><small>API: ${esc(data.apiUrl)}</small></p>`); }
 function render(focus = false) {
   if (!data.profile) {
-    app.innerHTML = `<main class="page">${developmentSwitcher()}${title('Scrimba', 'Watch it. Try it. Make it yours.', 'Interactive coding lessons, right beside your editor.')}<div class="hero"><h2>Learn by changing the code</h2><p class="muted">Pause a lesson at any moment and create your own editable workspace from that exact point.</p><div class="actions">${button('Sign in', 'login', {}, 'primary')}${button('Create account', 'register', {}, 'quiet')}</div></div><div id="notice" class="notice error" ${notice ? '' : 'hidden'} role="alert">${esc(notice)}</div></main>`;
+    app.innerHTML = `<main class="page">${title('Scrimba', 'Watch it. Try it. Make it yours.', 'Interactive coding lessons, right beside your editor.')}<div class="hero"><h2>Learn by changing the code</h2><p class="muted">Pause a lesson at any moment and create your own editable workspace from that exact point.</p><div class="actions">${button('Sign in', 'login', {}, 'primary')}${button('Create account', 'register', {}, 'quiet')}</div></div><div id="notice" class="notice error" ${notice ? '' : 'hidden'} role="alert">${esc(notice)}</div></main>`;
     return;
   }
   let body = '';
@@ -186,7 +179,7 @@ function render(focus = false) {
     case 'challenge': body = marker(true); break;
     default: body = settings();
   }
-  app.innerHTML = `<main class="page">${locationHeader(teacher)}${developmentSwitcher()}<div id="notice" class="notice ${noticeError ? 'error' : 'success'}" ${notice ? '' : 'hidden'} role="${noticeError ? 'alert' : 'status'}">${esc(notice)}</div><div id="operation" class="notice" role="status" ${busy ? '' : 'hidden'}>${esc(operation || 'Saving your changes…')}</div>${(data.errors || []).filter(e => [route.page, 'local courses', 'workspaces'].includes(e.area)).map(e => `<div class="notice error">${esc(e.message)} <span>${button('Try again', 'refresh')}</span></div>`).join('')}${body}${environmentView()}</main>`;
+  app.innerHTML = `<main class="page">${locationHeader(teacher)}<div id="notice" class="notice ${noticeError ? 'error' : 'success'}" ${notice ? '' : 'hidden'} role="${noticeError ? 'alert' : 'status'}">${esc(notice)}</div><div id="operation" class="notice" role="status" ${busy ? '' : 'hidden'}>${esc(operation || 'Saving your changes…')}</div>${(data.errors || []).filter(e => [route.page, 'local courses', 'workspaces'].includes(e.area)).map(e => `<div class="notice error">${esc(e.message)} <span>${button('Try again', 'refresh')}</span></div>`).join('')}${body}${environmentView()}</main>`;
   restoreForm(); setBusy();
   const custom = app.querySelector('[data-custom-runtime]'); if (custom) custom.hidden = app.querySelector('[name=template]')?.value !== 'custom';
   const log = document.getElementById('environment-log'); if (log && followLogs) log.scrollTop = log.scrollHeight;
