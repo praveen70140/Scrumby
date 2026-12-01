@@ -123,3 +123,117 @@ test('the real lesson player script initializes and displays inline check and co
   assert.equal(element('workspaceName').textContent, 'My first attempt');
   assert.match(element('workspaceOrigin').textContent, /0:05/);
 });
+
+test('recording setup has an explicit location, separate preparation, and a custom flake option', () => {
+  const runtime = documentRuntime('media/experience/experience.js');
+  runtime.send({ type: 'data', data: fixture(teacher), route: { page: 'record', courseId: 'course', lessonId: 'lesson' } });
+  assert.match(runtime.app.innerHTML, /TEACHER STUDIO/);
+  assert.match(runtime.app.innerHTML, /aria-label="You are here"/);
+  assert.match(runtime.app.innerHTML, /aria-current="page">Recording setup/);
+  assert.match(runtime.app.innerHTML, /Prepare environment/);
+  assert.match(runtime.app.innerHTML, /Edit flake.nix/);
+  assert.doesNotMatch(runtime.app.innerHTML, /Working…|chapter/i);
+  runtime.send({ type: 'data', data: fixture(teacher), route: { page: 'new-lesson', courseId: 'course' } });
+  assert.match(runtime.app.innerHTML, /Custom Nix flake/);
+  assert.match(runtime.app.innerHTML, /name="customFlake"/);
+  runtime.send({ type: 'data', data: { ...fixture(teacher), status: { ...status, recording: true, recordingPhase: 'recording' } }, route: { page: 'record', courseId: 'course', lessonId: 'lesson' } });
+  assert.match(runtime.app.innerHTML, /Add challenge/);
+  assert.doesNotMatch(runtime.app.innerHTML, /chapter/i);
+});
+test('environment output is escaped and only displayed for the current lesson', () => {
+  const runtime = documentRuntime('media/experience/experience.js');
+  const value = fixture(teacher);
+  value.status = { ...status, environment: { folder: '/courses/course/lesson/starter', phase: 'Building development shell', log: '<script>oops</script>\nerror: failed', running: true } };
+  runtime.send({ type: 'data', data: value, route: { page: 'record', courseId: 'course', lessonId: 'lesson' } });
+  assert.match(runtime.app.innerHTML, /LIVE ENVIRONMENT LOG/);
+  assert.match(runtime.app.innerHTML, /&lt;script&gt;oops/);
+  assert.match(runtime.app.innerHTML, /Copy full log/);
+  assert.doesNotMatch(runtime.app.innerHTML, /<script>/);
+  value.status.environment.folder = '/courses/other/lesson/starter';
+  runtime.send({ type: 'data', data: value, route: { page: 'record', courseId: 'course', lessonId: 'lesson' } });
+  assert.doesNotMatch(runtime.app.innerHTML, /LIVE ENVIRONMENT LOG/);
+});
+test('development account selection is available while signed out and follows the actual sidebar route', () => {
+  const development = { enabled: true, users: [teacher, student], error: '' };
+  const runtime = documentRuntime('media/experience/experience.js');
+  runtime.send({ type: 'data', data: { development }, route: { page: 'learn' } });
+  assert.match(runtime.app.innerHTML, /Development · passwordless/);
+  assert.match(runtime.app.innerHTML, /value="student"/);
+  const sidebar = documentRuntime('media/experience/sidebar.js');
+  sidebar.send({ type: 'state', profile: teacher, status, development, route: { page: 'record' } });
+  assert.match(sidebar.app.innerHTML, /data-page="courses" aria-current="page"/);
+  sidebar.send({ type: 'state', profile: teacher, status, development, route: { page: 'workspaces' } });
+  assert.match(sidebar.app.innerHTML, /data-page="workspaces" aria-current="page"/);
+});
+
+test('sidebar clicks navigate to the selected destination even when host state has a different active section', () => {
+  const runtime = documentRuntime('media/experience/sidebar.js');
+  runtime.send({ type: 'state', profile: teacher, status, route: { page: 'studio' } });
+  runtime.appEvents.get('click')({ target: { closest() { return { dataset: { page: 'workspaces' } }; } } });
+  assert.equal(runtime.messages.at(-1).route.page, 'workspaces');
+  assert.match(runtime.app.innerHTML, /data-page="workspaces" aria-current="page"/);
+});
+
+function hostExperience({ enabled = true, environment, beforeSwitch = async () => {}, request = async () => ({ token: 'development-token' }), workspace = {} } = {}) {
+  class Emitter { event() { return { dispose() {} }; } fire() {} dispose() {} }
+  let configEnabled = enabled;
+  const values = new Map(), tokens = [];
+  const { ExperiencePanel } = loadTs('experience/ExperiencePanel.ts', {
+    vscode: { EventEmitter: Emitter, workspace: { getConfiguration() { return { get() { return configEnabled; } }; } } },
+    '../workspace/CourseEnvironment': {},
+    '../workspace/EnvironmentTask': { environmentState: () => environment, onEnvironmentChange: () => () => {} },
+    '../workspace/WorkspaceManager': { WorkspaceManager: workspace },
+    '../utils/Paths': { Paths: { getLessonDir: () => '/unused' } },
+    './Html': {}, './RecentLearning': {},
+    './Library': { exists: async () => false, writeJson: async () => {} },
+  });
+  const context = { globalState: { get: key => values.get(key), async update(key, value) { values.set(key, value); } } };
+  const session = { recordingPhase: 'idle' };
+  const instance = new ExperiencePanel(context, { request }, { onDidChange: () => ({ dispose() {} }), async setToken(token) { tokens.push(token); } }, Promise.resolve(), session, {}, undefined, beforeSwitch);
+  let refreshed = 0;
+  instance.refresh = async () => { refreshed++; };
+  return { instance, session, tokens, setEnabled(value) { configEnabled = value; }, get refreshed() { return refreshed; } };
+}
+test('development switching guards active work and saves session state before changing authentication', async () => {
+  const order = [];
+  const host = hostExperience({ beforeSwitch: async () => { order.push('saved'); }, request: async (method, route, body, authenticated) => {
+    assert.equal(method, 'POST'); assert.equal(route, '/auth/dev/login'); assert.equal(body.userId, 'student'); assert.equal(authenticated, false);
+    order.push('requested'); return { token: 'selected-user' };
+  } });
+  host.session.recordingPhase = 'recording';
+  await assert.rejects(host.instance.switchDevelopmentAccount('student'), /Finish the current operation/);
+  host.session.recordingPhase = 'idle';
+  host.setEnabled(false);
+  await assert.rejects(host.instance.switchDevelopmentAccount('student'), /Enable scrim.developmentAuth/);
+  assert.equal(order.length, 0);
+  host.setEnabled(true);
+  await host.instance.switchDevelopmentAccount('student');
+  assert.deepEqual(order, ['requested', 'saved']);
+  assert.deepEqual(host.tokens, ['selected-user']);
+  assert.equal(host.refreshed, 1);
+  assert.equal(host.instance.currentRoute().page, 'learn');
+  const preparing = hostExperience({ environment: { running: true } });
+  await assert.rejects(preparing.instance.switchDevelopmentAccount('teacher'), /Finish the current operation/);
+  host.instance.dispose(); preparing.instance.dispose();
+});
+
+test('custom runtime creation writes the supplied flake and rejects an empty flake before creating a lesson', async () => {
+  const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'scrimba-custom-runtime-'));
+  let creates = 0;
+  const host = hostExperience({ workspace: { async createStarterWorkspace() { return { fsPath: folder }; } } });
+  host.instance.identity = async () => teacher;
+  host.instance.data = { courses: [course] };
+  host.instance.api.createLesson = async () => { creates++; return { id: 'custom-lesson' }; };
+  const flake = '{ outputs = { self }: { devShells.x86_64-linux.default = import ./shell.nix; }; }';
+  try {
+    await host.instance.handle({ type: 'action', action: 'create-lesson', values: { courseId: 'course', title: 'Custom toolchain', template: 'custom', customFlake: '' } });
+    assert.equal(creates, 0);
+    await host.instance.handle({ type: 'action', action: 'create-lesson', values: { courseId: 'course', title: 'Custom toolchain', template: 'custom', customFlake: flake } });
+    assert.equal(creates, 1);
+    assert.equal(fs.readFileSync(path.join(folder, 'flake.nix'), 'utf8'), flake + '\n');
+    assert.equal(host.instance.currentRoute().page, 'lesson');
+    fs.writeFileSync(path.join(folder, 'flake.nix'), '# teacher edits kept\n' + flake);
+    await host.instance.handle({ type: 'action', action: 'create-lesson', values: { courseId: 'course', title: 'Retry', template: 'custom', customFlake: flake } });
+    assert.match(fs.readFileSync(path.join(folder, 'flake.nix'), 'utf8'), /teacher edits kept/);
+  } finally { host.instance.dispose(); fs.rmSync(folder, { recursive: true, force: true }); }
+});

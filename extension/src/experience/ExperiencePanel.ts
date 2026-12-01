@@ -7,12 +7,14 @@ import { Auth } from '../api/Auth';
 import { ScrimSession } from '../core/ScrimSession';
 import { Paths } from '../utils/Paths';
 import { WorkspaceManager } from '../workspace/WorkspaceManager';
+import { prepareCourseEnvironment } from '../workspace/CourseEnvironment';
+import { cancelEnvironment, environmentState, environmentLogPath, onEnvironmentChange } from '../workspace/EnvironmentTask';
 import { experienceDocument } from './Html';
 import { RecentLearning } from './RecentLearning';
 import { exists, listWorkspaces, localCourses, readJson, writeJson } from './Library';
 
 export interface ExperienceRoute { page: string; courseId?: string; lessonId?: string; markerTimeMs?: number; recordingStartedAt?: number; }
-const pages = new Set(['learn', 'browse', 'workspaces', 'studio', 'courses', 'course', 'lesson', 'new-course', 'new-lesson', 'record', 'challenge', 'chapter', 'settings']);
+const pages = new Set(['learn', 'browse', 'workspaces', 'studio', 'courses', 'course', 'lesson', 'new-course', 'new-lesson', 'record', 'challenge', 'settings']);
 
 /** One editor destination; all UI, palette, and sidebar entry points share its operations. */
 export class ExperiencePanel implements vscode.Disposable {
@@ -26,12 +28,36 @@ export class ExperiencePanel implements vscode.Disposable {
   private changeEmitter = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changeEmitter.event;
   private data: any = {};
+  private environmentListener = onEnvironmentChange(state => { this.panel?.webview.postMessage({ type: 'environment', state }); });
+  private devUsers: AccountProfile[] = [];
+  private devError = '';
+  private switchingAccount = false;
+  currentRoute(): ExperienceRoute { return this.route; }
+  private developmentEnabled(): boolean { return vscode.workspace.getConfiguration('scrim').get('developmentAuth') === true; }
+  async developmentAccounts(): Promise<{ enabled: boolean; users: AccountProfile[]; error: string }> {
+    if (!this.developmentEnabled()) return { enabled: false, users: [], error: '' };
+    return { enabled: true, users: this.devUsers, error: this.devError };
+  }
+  async switchDevelopmentAccount(userId: string): Promise<void> {
+    if (!this.developmentEnabled()) throw new Error('Enable scrim.developmentAuth first.');
+    if (this.switchingAccount || this.busy || !['idle', 'ready', 'failed'].includes(this.session.recordingPhase) || environmentState()?.running) throw new Error('Finish the current operation before switching accounts.');
+    this.switchingAccount = true;
+    try {
+      const result = await this.api.request<{ token: string }>('POST', '/auth/dev/login', { userId }, false);
+      await this.beforeAccountSwitch();
+      await this.auth.setToken(result.token);
+      this.route = { page: 'learn' };
+      await this.refresh();
+    } finally { this.switchingAccount = false; }
+  }
 
   constructor(private context: vscode.ExtensionContext, private api: ApiClient, private auth: Auth,
     private ready: Promise<void>, private session: ScrimSession, readonly recent: RecentLearning,
-    private execute: (command: string, ...args: any[]) => Thenable<any> = (command, ...args) => vscode.commands.executeCommand(command, ...args)) {
+    private execute: (command: string, ...args: any[]) => Thenable<any> = (command, ...args) => vscode.commands.executeCommand(command, ...args),
+    private beforeAccountSwitch: () => Promise<void> = async () => {}) {
     this.authListener = auth.onDidChange(() => {
       this.profile = undefined;
+      this.route = { page: 'learn' };
       this.data = {};
       this.recent.setAccount(undefined);
       this.generation++;
@@ -46,7 +72,7 @@ export class ExperiencePanel implements vscode.Disposable {
   }
   status(): any {
     return { lesson: this.session.lessonMeta, timeMs: this.session.currentTimeMs, playerState: this.session.playerState,
-      recording: this.session.isRecording, recordingPhase: this.session.recordingPhase,
+      route: this.route, environment: environmentState(), recording: this.session.isRecording, recordingPhase: this.session.recordingPhase,
       elapsedMs: this.session.recordingElapsedMs, recordingStartedAt: this.session.recordingStartMs, workspace: this.session.activeFork };
   }
   async identity(): Promise<AccountProfile | undefined> {
@@ -72,7 +98,7 @@ export class ExperiencePanel implements vscode.Disposable {
     return this.profile;
   }
   async show(route?: ExperienceRoute): Promise<void> {
-    if (route && pages.has(route.page)) this.route = ['chapter', 'challenge'].includes(route.page) ? { ...route, markerTimeMs: this.session.recordingElapsedMs, recordingStartedAt: this.session.recordingStartMs } : route;
+    if (route && pages.has(route.page)) this.route = ['challenge'].includes(route.page) ? { ...route, markerTimeMs: this.session.recordingElapsedMs, recordingStartedAt: this.session.recordingStartMs } : route;
     if (!this.panel) {
       this.panel = vscode.window.createWebviewPanel('scrimbaExperience', 'Scrimba', vscode.ViewColumn.One,
         { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [this.context.extensionUri] });
@@ -90,6 +116,10 @@ export class ExperiencePanel implements vscode.Disposable {
     const generation = ++this.generation;
     try {
       const profile = await this.identity();
+      if (this.developmentEnabled()) {
+        try { this.devUsers = await this.api.request<AccountProfile[]>('GET', '/auth/dev/users', undefined, false); this.devError = ''; }
+        catch { this.devUsers = []; this.devError = 'Account switcher unavailable. Set SCRIM_DEV_AUTH=true on a non-production backend.'; }
+      } else { this.devUsers = []; this.devError = ''; }
       if (generation !== this.generation) return;
       if (!profile) {
         this.data = { profile: undefined, status: this.status() };
@@ -119,11 +149,25 @@ export class ExperiencePanel implements vscode.Disposable {
           recent: this.recent.list(), errors, status: this.status(), trusted: vscode.workspace.isTrusted,
           apiUrl: vscode.workspace.getConfiguration('scrim').get('apiUrl') };
       }
+      if (!environmentState() && this.profile && this.route.courseId && this.route.lessonId) {
+        const owner = this.data.courses?.find((c: any) => c.id === this.route.courseId);
+        if (owner?.lessons.some((l: any) => l.id === this.route.lessonId)) {
+          const folder = path.join(Paths.getLessonDir(this.route.courseId, this.route.lessonId), 'starter');
+          const log = await fs.readFile(environmentLogPath(folder), 'utf8').catch(() => '');
+          if (log) this.data.status.environment = { folder, log: log.slice(-160000), phase: 'Previous preparation log', running: false, startedAt: 0 };
+        }
+      }
+      this.data.development = await this.developmentAccounts();
+      this.updateLocation();
       this.panel?.webview.postMessage({ type: 'data', data: this.data, route: this.route });
       this.changeEmitter.fire();
     } catch (error: any) {
       this.panel?.webview.postMessage({ type: 'failure', message: error.message });
     }
+  }
+  private updateLocation(): void {
+    if (this.panel) this.panel.title = `Scrimba · ${({ record: 'Recording studio', course: 'Course', lesson: 'Lesson', workspaces: 'Workspaces', studio: 'Studio' } as Record<string, string>)[this.route.page] || this.route.page.replace(/-/g, ' ')}`;
+    this.changeEmitter.fire();
   }
   private course(id: unknown): any {
     if (typeof id !== 'string') throw new Error('Choose a course first.');
@@ -149,16 +193,28 @@ export class ExperiencePanel implements vscode.Disposable {
           if (this.route.courseId === course.id) this.panel?.webview.postMessage({ type: 'course', course });
         } catch (error: any) { this.panel?.webview.postMessage({ type: 'failure', message: error.message }); }
       }
+      this.updateLocation();
       return;
     }
+    if (message.type === 'dev-switch') { try { await this.switchDevelopmentAccount(message.userId); } catch (error: any) { this.panel?.webview.postMessage({ type: 'failure', message: error.message }); } return; }
     if (message.type !== 'action' || typeof message.action !== 'string') return;
+    if (message.action === 'cancel-environment') { cancelEnvironment(); return; }
     if (message.action === 'refresh') { await this.refresh(); return; }
+    if (message.action === 'copy-environment-log' || message.action === 'open-environment-log') {
+      try {
+        const lesson = this.lesson(message.values?.courseId, message.values?.lessonId);
+        const file = environmentLogPath(path.join(Paths.getLessonDir(lesson.courseId, lesson.id), 'starter'));
+        if (message.action === 'copy-environment-log') await vscode.env.clipboard.writeText(await fs.readFile(file, 'utf8'));
+        else await vscode.window.showTextDocument(vscode.Uri.file(file));
+      } catch (error: any) { this.panel?.webview.postMessage({ type: 'failure', message: error.message }); }
+      return;
+    }
     if (this.busy) return;
     this.busy = true;
     const action = message.action;
     const values = message.values ?? {};
     const generation = this.generation;
-    this.panel?.webview.postMessage({ type: 'operation', busy: true, message: 'Working…' });
+    this.panel?.webview.postMessage({ type: 'operation', busy: true, message: ({ record: 'Preparing the environment before capture…', 'open-teacher': 'Preparing your lesson project…', 'prepare-environment': 'Preparing the locked development shell…', publish: 'Uploading and verifying lesson files…', 'create-lesson': 'Creating your lesson project…', 'create-course': 'Creating your course…' } as Record<string, string>)[action] ?? 'Saving your changes…' });
     try {
       if (['login', 'register', 'account', 'logout', 'settings', 'trust'].includes(action)) {
         const command: Record<string, string> = { login: 'scrim.login', register: 'scrim.register', account: 'scrim.manageAccount', logout: 'scrim.logout', settings: 'workbench.action.openSettings', trust: 'workbench.trust.manage' };
@@ -166,7 +222,7 @@ export class ExperiencePanel implements vscode.Disposable {
       } else {
         const profile = await this.identity();
         if (!profile) throw new Error('Sign in to continue. Your form stays here.');
-        if (['create-course', 'save-course', 'delete-course', 'create-lesson', 'save-lesson', 'delete-lesson', 'move', 'reorder', 'record', 'stop', 'chapter', 'challenge', 'preview', 'publish', 'open-teacher', 'retry-processing'].includes(action) && profile.role !== 'teacher') throw new Error('This action requires a teacher account.');
+        if (['create-course', 'save-course', 'delete-course', 'create-lesson', 'save-lesson', 'delete-lesson', 'move', 'reorder', 'record', 'stop', 'challenge', 'preview', 'publish', 'open-teacher', 'retry-processing', 'prepare-environment', 'edit-flake'].includes(action) && profile.role !== 'teacher') throw new Error('This action requires a teacher account.');
         switch (action) {
           case 'create-course': {
             const title = this.text(values.title, 200);
@@ -194,14 +250,19 @@ export class ExperiencePanel implements vscode.Disposable {
             const title = this.text(values.title, 200);
             const template = this.text(values.template);
             if (!title) throw new Error('Enter a lesson title.');
-            if (!['node-20', 'python-312', 'rust-stable', 'go-122'].includes(template)) throw new Error('Choose a runtime.');
+            if (!['node-20', 'python-312', 'rust-stable', 'go-122', 'custom'].includes(template)) throw new Error('Choose a runtime.');
+            const customFlake = typeof values.customFlake === 'string' ? values.customFlake.trim() : '';
+            if (template === 'custom' && (!customFlake || Buffer.byteLength(customFlake) > 128000)) throw new Error('Paste a flake.nix (up to 128 KB) that provides devShells.<system>.default.');
             const key = `experience.pendingLesson.${profile.id}.${course.id}`;
             let lesson: any = this.context.globalState.get(key);
             if (!lesson) { lesson = { id: randomUUID() }; await this.context.globalState.update(key, lesson); }
             lesson = await this.api.createLesson(course.id, title, lesson.id);
             await this.api.request('PATCH', `/lessons/${lesson.id}`, { title });
             const starter = await WorkspaceManager.createStarterWorkspace(course.id, lesson.id);
-            await fs.cp(path.join(this.context.extensionPath, 'templates', template), starter.fsPath, { recursive: true, force: false, errorOnExist: false });
+            if (template === 'custom') {
+              const file = path.join(starter.fsPath, 'flake.nix');
+              if (!await exists(file)) await fs.writeFile(file, customFlake + '\n', { flag: 'wx' });
+            } else await fs.cp(path.join(this.context.extensionPath, 'templates', template), starter.fsPath, { recursive: true, force: false, errorOnExist: false });
             await writeJson(path.join(Paths.getLessonDir(course.id, lesson.id), 'lesson.json'), { ...lesson, title, courseId: course.id, languageHint: template, runtimeHint: template });
             await this.context.globalState.update(key, undefined);
             this.route = { page: 'lesson', courseId: course.id, lessonId: lesson.id }; break;
@@ -263,6 +324,16 @@ export class ExperiencePanel implements vscode.Disposable {
             } else await this.execute(action === 'reveal-workspace' ? 'revealFileInOS' : action === 'separate-workspace' ? 'scrim.openForkSeparateWindow' : 'scrim.openFork', vscode.Uri.file(workspace.folder));
             break;
           }
+          case 'prepare-environment': case 'edit-flake': {
+            const lesson = this.lesson(values.courseId, values.lessonId);
+            const folder = path.join(Paths.getLessonDir(lesson.courseId, lesson.id), 'starter');
+            if (action === 'edit-flake') await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, 'flake.nix')));
+            else {
+              if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before preparing its environment.');
+              await prepareCourseEnvironment(folder);
+            }
+            break;
+          }
           case 'open-teacher': case 'record': case 'preview': case 'publish': {
             const lesson = this.lesson(values.courseId, values.lessonId);
             const commands: Record<string, string> = { 'open-teacher': 'scrim.openTeacherWorkspace', record: 'scrim.beginRecording', preview: 'scrim.previewLesson', publish: 'scrim.commitPublication' };
@@ -275,11 +346,10 @@ export class ExperiencePanel implements vscode.Disposable {
             await this.execute('scrim.retryProcessing', lesson); break;
           }
           case 'stop': await this.execute('scrim.stopRecording'); break;
-          case 'chapter': case 'challenge': {
+          case 'challenge': {
             if (!this.session.isRecording) throw new Error('The recording has ended. Start a recording before adding a marker.');
-            if (action === 'chapter' && !this.text(values.title, 200)) throw new Error('Enter a chapter title.');
             if (action === 'challenge' && !this.text(values.prompt, 10000)) throw new Error('Enter the challenge prompt.');
-            await this.execute(action === 'chapter' ? 'scrim.saveChapter' : 'scrim.saveChallenge', values);
+            await this.execute('scrim.saveChallenge', values);
             this.route = { page: 'record', courseId: this.session.lessonMeta.courseId, lessonId: this.session.lessonMeta.id }; break;
           }
           case 'terminal': await this.execute('scrim.openCourseTerminal'); break;
@@ -288,7 +358,7 @@ export class ExperiencePanel implements vscode.Disposable {
           default: throw new Error('This action is not available.');
         }
       }
-      if (generation === this.generation) this.panel?.webview.postMessage({ type: 'success', message: this.successMessage(action), clearDraft: ['create-course', 'create-lesson', 'save-course', 'chapter', 'challenge'].includes(action) });
+      if (generation === this.generation) this.panel?.webview.postMessage({ type: 'success', message: this.successMessage(action), clearDraft: ['create-course', 'create-lesson', 'save-course', 'challenge'].includes(action) });
       await this.refresh();
     } catch (error: any) {
       this.panel?.webview.postMessage({ type: 'failure', message: error.message ?? String(error) });
@@ -305,7 +375,7 @@ export class ExperiencePanel implements vscode.Disposable {
   }
   private successMessage(action: string): string {
     return ({ 'create-course': 'Course created.', 'create-lesson': 'Lesson created. Your starter project is ready.', 'save-course': 'Course details saved.',
-      'save-lesson': 'Lesson title saved.', enroll: 'Enrolled. Choose a lesson to begin.', 'rename-workspace': 'Workspace renamed.', chapter: 'Chapter added.', challenge: 'Challenge added.' } as Record<string, string>)[action] ?? '';
+      'save-lesson': 'Lesson title saved.', enroll: 'Enrolled. Choose a lesson to begin.', 'rename-workspace': 'Workspace renamed.', challenge: 'Challenge added.' } as Record<string, string>)[action] ?? '';
   }
-  dispose(): void { clearInterval(this.tick); this.authListener.dispose(); this.changeEmitter.dispose(); this.panel?.dispose(); }
+  dispose(): void { clearInterval(this.tick); this.authListener.dispose(); this.environmentListener(); this.changeEmitter.dispose(); this.panel?.dispose(); }
 }

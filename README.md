@@ -159,3 +159,5 @@ using its absolute path, or use the `bun run` commands from the project root.
 The `vscode/` directory contains pinned Code - OSS fullscreen patches and a GitHub
 Actions build/release workflow. See [the fullscreen build instructions](vscode/README.md)
 for the pin, upstream pipeline references, release artifacts, and patch validation.
+
+For custom Nix runtimes, live environment logs, and the development account switcher, see [the extension experience guide](extension/EXPERIENCE.md#runtime-setup-and-location).

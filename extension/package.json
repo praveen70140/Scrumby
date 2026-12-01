@@ -52,10 +52,6 @@
         "icon": "$(stop)"
       },
       {
-        "command": "scrim.markChapter",
-        "title": "Scrim: Mark Chapter Here"
-      },
-      {
         "command": "scrim.addChallenge",
         "title": "Scrim: Add Challenge Here"
       },
@@ -177,10 +173,6 @@
           "when": "scrim.userRole == teacher"
         },
         {
-          "command": "scrim.markChapter",
-          "when": "scrim.userRole == teacher"
-        },
-        {
           "command": "scrim.addChallenge",
           "when": "scrim.userRole == teacher"
         },
@@ -199,12 +191,6 @@
         "command": "scrim.stopRecording",
         "key": "ctrl+alt+r s",
         "mac": "cmd+alt+r s",
-        "when": "scrim.isRecording"
-      },
-      {
-        "command": "scrim.markChapter",
-        "key": "ctrl+alt+r m",
-        "mac": "cmd+alt+r m",
         "when": "scrim.isRecording"
       },
       {
@@ -245,6 +231,12 @@
           "type": "string",
           "default": "http://localhost:4000",
           "description": "Backend API URL for Scrim"
+        },
+        "scrim.developmentAuth": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Enable the passwordless development account switcher. Requires SCRIM_DEV_AUTH=true on a non-production backend."
         }
       }
     }

@@ -39,7 +39,7 @@ without hiding required screen/audio failures.
 3. Configure an optional app preview. Choose screen and enabled microphone/camera
    in the browser capture page. A countdown precedes capture. Only the browser's
    capture acknowledgement enables the recording indicator.
-4. Add chapter/challenge forms at fixed timestamps while recording continues.
+4. Add challenge forms at fixed timestamps while recording continues.
    The form belongs to that recording, so a stale form cannot modify a new take.
 5. Stop once. Saving and media processing are explicit states. Existing takes
    are copied to the lesson's `takes/` folder before replacement.
@@ -100,3 +100,37 @@ and marker creation during the active take are the supported behavior.
 The browser recording page is an external permission surface; it cannot inherit
 an editor's live theme automatically. The extension's sidebar, forms, companion,
 and app-preview controls use VS Code theme colors.
+
+
+## Runtime setup and location
+
+The editor and sidebar show the active section, account role, and course → lesson
+path. Recording setup separates project preparation from browser capture.
+Choose **Custom Nix flake** when adding a lesson and paste a `flake.nix` providing
+`devShells.<system>.default`. Any packages and shell hooks supported by your Nix
+installation can be used. **Edit flake.nix** opens the actual starter project file;
+save your changes before preparing the environment. Preparation resolves inputs,
+writes `flake.lock`, and verifies the development shell before recording.
+
+The live environment console displays both stdout and stderr, with follow output,
+cancel, copy, and open controls. The complete log is retained in
+the lesson’s `.scrim-environment.log` (beside `starter/`); the console retains the latest 160 KB. A folder
+reload can reopen the previous log from disk. Failed preparations can be retried
+using **Prepare environment**. Chapters are no longer authored or displayed;
+existing lesson files remain readable. Challenges remain available during capture.
+
+## Passwordless development accounts
+
+Set `SCRIM_DEV_AUTH=true` on your local backend and restart it. Enable
+`"scrim.developmentAuth": true` in VS Code user settings. The editor and sidebar
+then show a **Development · passwordless** dropdown listing existing accounts
+with their role. It works while signed out too. Create teacher and student
+accounts through normal registration if the database is empty.
+
+The backend flag is off by default and ignored when `NODE_ENV=production`.
+Development sessions expire after two hours and are rejected if the flag is
+removed or the backend runs in production. Account switches save viewing history,
+pause playback, close lesson panels, and clear the current session and form drafts.
+Switching is blocked during recording, environment preparation, or another UI
+operation. Use this flag only on a development backend; anyone who can reach an
+enabled backend can select its accounts.

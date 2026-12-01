@@ -522,3 +522,45 @@ describe('challenge authoring command', () => {
     expect(authorMessages.at(-1)).toContain('recording ended or changed');
   });
 });
+
+test('Nix preparation streams both outputs before completion and keeps the full log', async () => {
+  const { prepareCourseEnvironment } = await import('../src/workspace/CourseEnvironment');
+  const { onEnvironmentChange, environmentLogPath, environmentState } = await import('../src/workspace/EnvironmentTask');
+  const folder = path.join(root, 'streaming'); const tools = path.join(root, 'tools');
+  await fs.mkdir(folder); await fs.mkdir(tools);
+  await fs.writeFile(path.join(folder, 'flake.nix'), '{}');
+  await fs.writeFile(path.join(tools, 'nix'), '#!/bin/sh\nprintf "stdout progress\\n"\nprintf "stderr diagnostic\\n" >&2\n', { mode: 0o755 });
+  const previous = process.env.PATH; process.env.PATH = tools;
+  const updates: Array<{ running: boolean; log: string }> = [];
+  const unsubscribe = onEnvironmentChange(state => updates.push(state));
+  try {
+    await prepareCourseEnvironment(folder);
+    expect(updates.some(s => s.running && s.log.includes('stdout progress'))).toBe(true);
+    expect(updates.some(s => s.running && s.log.includes('stderr diagnostic'))).toBe(true);
+    const log = await fs.readFile(environmentLogPath(folder), 'utf8');
+    expect(log).toContain('stdout progress'); expect(log).toContain('stderr diagnostic');
+    expect(log).toContain('Locked development shell verified');
+    expect(environmentState()?.phase).toBe('Environment ready');
+    expect(environmentState()?.running).toBe(false);
+  } finally { unsubscribe(); process.env.PATH = previous; }
+});
+
+test('environment preparation can be cancelled and a concurrent preparation is rejected', async () => {
+  const { runEnvironment, cancelEnvironment, onEnvironmentChange, environmentState } = await import('../src/workspace/EnvironmentTask');
+  const folder = path.join(root, 'cancel'); const tools = path.join(root, 'tools');
+  await fs.mkdir(folder); await fs.mkdir(tools);
+  await fs.writeFile(path.join(tools, 'nix'), '#!/bin/sh\necho waiting\nwhile :; do :; done\n', { mode: 0o755 });
+  const previous = process.env.PATH; process.env.PATH = tools;
+  let sawOutput!: () => void;
+  const output = new Promise<void>(resolve => { sawOutput = resolve; });
+  const unsubscribe = onEnvironmentChange(state => { if (state.log.includes('waiting')) sawOutput(); });
+  try {
+    const pending = runEnvironment(folder, run => run([], 'Test shell', 2000));
+    await output;
+    await expect(runEnvironment(folder, async () => {})).rejects.toThrow('already being prepared');
+    cancelEnvironment();
+    await expect(pending).rejects.toThrow('cancelled');
+    expect(environmentState()?.running).toBe(false);
+    expect(environmentState()?.phase).toBe('Cancelled');
+  } finally { unsubscribe(); process.env.PATH = previous; }
+});

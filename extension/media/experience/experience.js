@@ -16,7 +16,7 @@ const empty = (title, text, action = '') => `<div class="empty"><h2>${esc(title)
 const title = (eyebrow, heading, description = '', actions = '') => `<header class="top"><div class="heading"><div class="eyebrow">${esc(eyebrow)}</div><h1 tabindex="-1" id="page-title">${esc(heading)}</h1>${description ? `<p class="muted">${esc(description)}</p>` : ''}</div><div class="toolbar">${actions}</div></header>`;
 const section = (name, content) => `<section class="section"><h2>${esc(name)}</h2>${content}</section>`;
 const fields = (label, name, value = '', hint = '', type = 'text', required = false) => `<div class="field"><label>${esc(label)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} maxlength="${name === 'title' ? 200 : 2000}">${hint ? `<small>${esc(hint)}</small>` : ''}</label></div>`;
-const area = (label, name, value = '', hint = '') => `<div class="field"><label>${esc(label)}<textarea name="${esc(name)}" maxlength="10000">${esc(value)}</textarea>${hint ? `<small>${esc(hint)}</small>` : ''}</label></div>`;
+const area = (label, name, value = '', hint = '') => `<div class="field"><label>${esc(label)}<textarea name="${esc(name)}" maxlength="${name === 'customFlake' ? 128000 : 10000}">${esc(value)}</textarea>${hint ? `<small>${esc(hint)}</small>` : ''}</label></div>`;
 const select = (label, name, choices, value = '') => `<div class="field"><label>${esc(label)}<select name="${esc(name)}">${choices.map(([v, text]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label></div>`;
 const hidden = (name, value) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`;
 const form = (action, content, label) => `<form data-form="${esc(action)}">${content}<div class="actions"><button type="submit" class="primary">${esc(label)}</button><span class="muted">${action.startsWith('create') ? 'Draft kept on this device until submitted.' : ''}</span></div></form>`;
@@ -38,7 +38,7 @@ function go(next, addHistory = true) {
   rememberForm();
   if (addHistory) history.push(route);
   route = next; notice = ''; operation = '';
-  if (['challenge', 'chapter'].includes(route.page)) {
+  if (['challenge'].includes(route.page)) {
     route.markerTimeMs = data.status?.elapsedMs || 0; route.recordingStartedAt = data.status?.recordingStartedAt;
   }
   persist();
@@ -103,38 +103,75 @@ function newCourse() {
 }
 function newLesson() {
   const c = course();
-  return title(c?.title || 'Teacher studio', 'Add a lesson', 'We’ll create a starter project you can edit before recording.') + form('create-lesson', (c ? hidden('courseId', c.id) : select('Course', 'courseId', (data.courses || []).map(c => [c.id, c.title]))) + fields('Lesson title', 'title', '', '', 'text', true) + select('Runtime', 'template', [['node-20', 'Node.js 20'], ['python-312', 'Python 3.12'], ['rust-stable', 'Rust · stable'], ['go-122', 'Go 1.22']]) + '<p class="muted">The project includes a locked course environment. Its first preparation may download tools.</p>', 'Create lesson');
+  return title(c?.title || 'Teacher studio', 'Add a lesson', 'We’ll create a starter project you can edit before recording.') + form('create-lesson', (c ? hidden('courseId', c.id) : select('Course', 'courseId', (data.courses || []).map(c => [c.id, c.title]))) + fields('Lesson title', 'title', '', '', 'text', true) + select('Runtime', 'template', [['node-20', 'Node.js 20'], ['python-312', 'Python 3.12'], ['rust-stable', 'Rust · stable'], ['go-122', 'Go 1.22'], ['custom', 'Custom Nix flake']]) + `<div data-custom-runtime hidden>${area('Your flake.nix', 'customFlake', '', 'Paste a complete flake with devShells.<system>.default. You can add any language, package, or shell hook.')}<p class="muted">Inputs are locked and the shell is built before recording. Edit flake.nix later in your starter project.</p></div>` + '<p class="muted">Nix locks your chosen environment during preparation. The first build may download tools; live output stays visible.</p>', 'Create lesson');
 }
 function teacherLesson() {
   const c = course(), l = lesson();
   if (!l) return empty('Lesson unavailable', 'Refresh to reload this course.', button('Refresh', 'refresh'));
   const ids = { courseId: c.id, lessonId: l.id };
   const state = lessonState(l);
-  return title(c.title, l.title, '', badge(state, state === 'Published')) + `<div class="split"><div><div class="hero"><div class="eyebrow">${l.recorded ? 'Recording review' : 'Prepare your lesson'}</div><h2>${l.recorded ? 'Review before you publish' : 'Your starter project is ready'}</h2><p class="muted">${l.recorded ? 'Check the recording, chapters, and challenges in the lesson player.' : 'Open the project, prepare your examples, then configure screen capture.'}</p><div class="actions">${l.ready ? button('Review recording', 'preview', ids, 'primary') : nav('Prepare recording', 'record', ids, 'primary')}${button('Open starter project', 'open-teacher', ids, 'quiet')}</div></div>${l.recording?.error ? `<div class="notice error" role="alert">${esc(l.recording.error)}<div class="actions">${button('Retry media processing', 'retry-processing', ids, 'quiet')}</div></div>` : ''}${l.recording?.publicationError ? `<div class="notice error" role="alert">${esc(l.recording.publicationError)}</div>` : ''}${l.recording?.durationMs ? section('Captured', `<p><span class="time">${time(l.recording.durationMs)}</span> · ${l.recording.eventCount || 0} code events</p><div class="meta">${badge(l.recording.hasAudio ? 'Microphone recorded' : 'No microphone')}${badge(l.recording.hasVideo ? 'Camera recorded' : 'No camera')}</div>`) : ''}${l.recorded ? `<div class="section">${nav('Record a replacement', 'record', ids, 'quiet')}<p class="muted">The previous take is preserved in the lesson’s takes folder.</p></div>` : ''}</div><aside><h2>Publication</h2><ul class="steps"><li>${l.recorded ? '✓ Recording saved' : 'Recording needed'}</li><li>${l.ready ? '✓ Media ready' : 'Media not ready'}</li><li>${l.environmentReady ? '✓ Locked environment available' : 'Environment will be checked before recording'}</li></ul><p class="muted">${l.published ? 'Students keep the current published revision until an update finishes.' : 'Students see this lesson after publication.'}</p><div class="actions">${button(l.published ? 'Publish update' : 'Publish lesson', 'publish', ids, 'primary', !l.ready)}</div><p><small>Publication verifies the uploaded files before making the revision available.</small></p></aside></div><details class="section"><summary>Lesson details</summary>${form('save-lesson', hidden('courseId', c.id) + hidden('lessonId', l.id) + fields('Lesson title', 'title', l.title, '', 'text', true), 'Save title')}</details>`;
+  return title(c.title, l.title, '', badge(state, state === 'Published')) + `<div class="split"><div><div class="hero"><div class="eyebrow">${l.recorded ? 'Recording review' : 'Prepare your lesson'}</div><h2>${l.recorded ? 'Review before you publish' : 'Your starter project is ready'}</h2><p class="muted">${l.recorded ? 'Check the recording and challenges in the lesson player.' : 'Open the project, prepare your examples, then configure screen capture.'}</p><div class="actions">${l.ready ? button('Review recording', 'preview', ids, 'primary') : nav('Prepare recording', 'record', ids, 'primary')}${button('Open starter project', 'open-teacher', ids, 'quiet')}</div></div>${l.recording?.error ? `<div class="notice error" role="alert">${esc(l.recording.error)}<div class="actions">${button('Retry media processing', 'retry-processing', ids, 'quiet')}</div></div>` : ''}${l.recording?.publicationError ? `<div class="notice error" role="alert">${esc(l.recording.publicationError)}</div>` : ''}${l.recording?.durationMs ? section('Captured', `<p><span class="time">${time(l.recording.durationMs)}</span> · ${l.recording.eventCount || 0} code events</p><div class="meta">${badge(l.recording.hasAudio ? 'Microphone recorded' : 'No microphone')}${badge(l.recording.hasVideo ? 'Camera recorded' : 'No camera')}</div>`) : ''}${l.recorded ? `<div class="section">${nav('Record a replacement', 'record', ids, 'quiet')}<p class="muted">The previous take is preserved in the lesson’s takes folder.</p></div>` : ''}</div><aside><h2>Publication</h2><ul class="steps"><li>${l.recorded ? '✓ Recording saved' : 'Recording needed'}</li><li>${l.ready ? '✓ Media ready' : 'Media not ready'}</li><li>${l.environmentReady ? '✓ Locked environment available' : 'Environment will be checked before recording'}</li></ul><p class="muted">${l.published ? 'Students keep the current published revision until an update finishes.' : 'Students see this lesson after publication.'}</p><div class="actions">${button(l.published ? 'Publish update' : 'Publish lesson', 'publish', ids, 'primary', !l.ready)}</div><p><small>Publication verifies the uploaded files before making the revision available.</small></p></aside></div><details class="section"><summary>Lesson details</summary>${form('save-lesson', hidden('courseId', c.id) + hidden('lessonId', l.id) + fields('Lesson title', 'title', l.title, '', 'text', true), 'Save title')}</details>`;
 }
 function record() {
   const c = course(), l = lesson();
   if (!l) return empty('Choose a lesson', 'Open a lesson from your course to prepare recording.', nav('Your courses', 'courses'));
   const status = data.status || {}, ids = { courseId: c.id, lessonId: l.id };
   const active = status.lesson?.id === l.id && !['idle', 'ready', 'failed'].includes(status.recordingPhase);
-  if (active) return title(c.title, l.title, 'Recording session') + `<div class="hero"><div class="eyebrow">${esc(status.recordingPhase)}</div><div class="record-timer time" id="record-timer">${time(status.elapsedMs)}</div><p class="muted">${status.recording ? 'Screen, code events, and enabled inputs are being captured. Marker forms do not pause recording.' : ['saving', 'processing'].includes(status.recordingPhase) ? 'Saving your take and preparing playback media. Keep the capture page open until its upload is finished.' : 'Keep the browser capture page open. Select your screen and enabled inputs there.'}</p><div class="actions">${['saving','processing'].includes(status.recordingPhase) ? '<span class="muted">Processing your recording…</span>' : button(status.recording ? 'Stop and save recording' : 'Cancel setup', 'stop', {}, 'primary')}${status.recording ? nav('Add chapter', 'chapter', ids, 'quiet') + nav('Add challenge', 'challenge', ids, 'quiet') : ''}</div></div>`;
-  return title(c.title, 'Prepare recording', l.title) + `<div class="notice">The browser capture page handles screen, microphone, and camera permissions. Recording begins after capture is ready and the countdown finishes.</div>${!data.trusted ? `<div class="notice">Trust this workspace before running course tools. ${button('Manage workspace trust', 'trust')}</div>` : ''}` + form('record', hidden('courseId', c.id) + hidden('lessonId', l.id) + `<fieldset><legend>Project</legend><p>${esc(l.title)}</p><small>${l.environmentReady ? 'Locked environment found. It will be verified before capture.' : 'The environment will be prepared before capture. Downloads appear in the terminal.'}</small></fieldset>` + fields('Application preview URL (optional)', 'previewUrl', '', 'Leave blank for no app preview. For example: http://localhost:5173', 'url') + `<fieldset><legend>Capture setup</legend><ol class="steps"><li>Open and verify the lesson project.</li><li>Choose screen, microphone, and camera in your browser.</li><li>Check the previews, then start the countdown.</li></ol></fieldset>${l.recorded ? '<label class="field"><span><input type="checkbox" name="replace" required> Preserve the previous take and record a replacement.</span></label>' : ''}`, 'Open capture setup');
+  if (active) return title(c.title, l.title, 'Recording session') + `<div class="hero"><div class="eyebrow">${esc(status.recordingPhase)}</div><div class="record-timer time" id="record-timer">${time(status.elapsedMs)}</div><p class="muted">${status.recording ? 'Screen, code events, and enabled inputs are being captured. Marker forms do not pause recording.' : ['saving', 'processing'].includes(status.recordingPhase) ? 'Saving your take and preparing playback media. Keep the capture page open until its upload is finished.' : 'Keep the browser capture page open. Select your screen and enabled inputs there.'}</p><div class="actions">${['saving','processing'].includes(status.recordingPhase) ? '<span class="muted">Processing your recording…</span>' : button(status.recording ? 'Stop and save recording' : 'Cancel setup', 'stop', {}, 'primary')}${status.recording ? nav('Add challenge', 'challenge', ids, 'quiet') : ''}</div></div>`;
+  return title('LESSON / RECORDING STUDIO', 'Ready when you are.', `Set up “${l.title}” before you go on air.`, badge('Setup · not recording')) + `<div class="record-layout"><div><section class="setup-step"><div class="step-index">01</div><div><div class="eyebrow">YOUR PROJECT</div><h2>Make the environment predictable.</h2><p class="muted">${esc(l.runtimeHint || 'Nix development shell')} · ${l.environmentReady ? 'Lockfile present. Verify your shell after editing it.' : 'Lock inputs and build your shell before capture.'}</p><div class="actions">${button('Prepare environment', 'prepare-environment', ids, 'primary')}${button('Edit flake.nix', 'edit-flake', ids, 'quiet')}${button('Open project', 'open-teacher', ids, 'quiet')}</div></div></section>${!data.trusted ? `<div class="notice">Trust this workspace before running course tools. ${button('Manage workspace trust', 'trust')}</div>` : ''}<section class="setup-step"><div class="step-index">02</div><div><div class="eyebrow">CAPTURE & PREVIEW</div><h2>Choose what students will see.</h2><p class="muted">Your browser will ask for screen, microphone, and camera access. Check the previews there; capture starts after a countdown.</p>${form('record', hidden('courseId', c.id) + hidden('lessonId', l.id) + fields('Application preview URL (optional)', 'previewUrl', '', 'For example: http://localhost:5173', 'url') + (l.recorded ? '<label class="field"><span><input type="checkbox" name="replace" required> Preserve the previous take and record a replacement.</span></label>' : ''), 'Continue to capture →')}</div></section></div><aside class="session-guide"><div class="eyebrow">SESSION CHECKLIST</div><h2>One lesson. One clear flow.</h2><ol><li><strong>Prepare</strong><span>Verify tools and review Nix output.</span></li><li><strong>Capture</strong><span>Choose your screen, then count down.</span></li><li><strong>Teach</strong><span>Code naturally. Add challenges along the way.</span></li><li><strong>Review & publish</strong><span>Check your take before students see it.</span></li></ol><p class="muted">Opening a project may reload this window. Your lesson setup is kept on this device.</p></aside></div>`;
+
 }
-function marker(challenge) {
+function marker() {
   const status = data.status || {};
-  if (!status.recording) return empty('No recording is active', 'Start recording before adding a chapter or challenge.', nav('Return to Studio', 'studio'));
+  if (!status.recording) return empty('No recording is active', 'Start recording before adding a challenge.', nav('Return to Studio', 'studio'));
   const meta = hidden('timestampMs', route.markerTimeMs ?? status.elapsedMs) + hidden('recordingStartedAt', route.recordingStartedAt ?? status.recordingStartedAt);
-  return title('Recording continues while you edit', challenge ? 'Add a challenge' : 'Add a chapter', `Attached at ${time(route.markerTimeMs ?? status.elapsedMs)}. This time stays fixed while you write.`) + form(challenge ? 'challenge' : 'chapter', meta + (challenge ? area('Student prompt', 'prompt', '', 'Describe what the student should change or build.') + area('Hint (optional)', 'hint') + fields('Test command (optional)', 'testCmd', '', 'Leave blank for manual completion. Commands run inside the course environment.') + fields('Time limit in seconds', 'timeLimitS', '30', '', 'number') + '<label><span><input type="checkbox" name="allowSkip"> Allow students to skip this challenge</span></label><details><summary>Student preview</summary><div class="hero"><strong>Challenge</strong><p id="prompt-preview">Your prompt will appear here.</p><small id="check-preview">Students mark this challenge complete manually.</small></div></details>' : fields('Chapter title', 'title', '', '', 'text', true)), challenge ? 'Add challenge at this time' : 'Add chapter at this time');
+  return title('Recording continues while you edit', 'Add a challenge', `Attached at ${time(route.markerTimeMs ?? status.elapsedMs)}. This time stays fixed while you write.`) + form('challenge', meta + area('Student prompt', 'prompt', '', 'Describe what the student should change or build.') + area('Hint (optional)', 'hint') + fields('Test command (optional)', 'testCmd', '', 'Leave blank for manual completion. Commands run inside the course environment.') + fields('Time limit in seconds', 'timeLimitS', '30', '', 'number') + '<label><span><input type="checkbox" name="allowSkip"> Allow students to skip this challenge</span></label><details><summary>Student preview</summary><div class="hero"><strong>Challenge</strong><p id="prompt-preview">Your prompt will appear here.</p><small id="check-preview">Students mark this challenge complete manually.</small></div></details>', 'Add challenge at this time');
+}
+function developmentSwitcher() {
+  const dev = data.development;
+  if (!dev?.enabled) return '';
+  return `<div class="dev-switch"><span class="eyebrow">Development · passwordless</span><label>Switch account<select data-dev-account aria-label="Development account"><option value="">Choose teacher or student…</option>${dev.users.map(u => `<option value="${esc(u.id)}" ${u.id === data.profile?.id ? 'selected' : ''}>${esc(u.username)} · ${esc(u.role)} · ${esc(u.email)}</option>`).join('')}</select></label>${dev.error ? `<small role="status">${esc(dev.error)}</small>` : ''}</div>`;
+}
+function locationHeader(teacher) {
+  const c = course(), l = lesson();
+  const workspace = route.page === 'workspaces';
+  const root = teacher ? 'studio' : 'learn';
+  const current = workspace ? 'workspaces' : route.page === 'settings' ? 'settings' : !teacher && ['browse', 'course'].includes(route.page) ? 'browse' : root;
+  const items = [[root, teacher ? 'Studio' : 'Learn'], ...(!teacher ? [['browse', 'Browse']] : []), ['workspaces', 'Workspaces'], ['settings', 'Settings']];
+  const crumbs = [nav(teacher ? 'Studio' : 'Learn', root, {}, 'link')];
+  if (c && !workspace) crumbs.push(nav(c.title, 'course', { courseId: c.id }, 'link'));
+  if (l && !workspace && route.page !== 'course') crumbs.push(nav(l.title, 'lesson', { courseId: c.id, lessonId: l.id }, 'link'));
+  const name = ({ record: 'Recording setup', challenge: 'Challenge', 'new-course': 'New course', 'new-lesson': 'New lesson', courses: 'Your courses', workspaces: 'Workspaces', settings: 'Settings' })[route.page];
+  if (name) crumbs.push(`<span aria-current="page">${esc(name)}</span>`);
+  else if (crumbs.length) crumbs[crumbs.length - 1] = crumbs[crumbs.length - 1].replace('<button ', '<button aria-current="page" ');
+  return `<div class="location-shell"><div class="location-brand"><strong>scrimba<span class="brand-dot">●</span></strong><span class="mode-label">${teacher ? 'TEACHER STUDIO' : 'STUDENT SPACE'}</span></div><nav class="global-nav" aria-label="Main navigation">${items.map(([page, label]) => `<button data-route="${esc(JSON.stringify({ page }))}" ${page === current ? 'aria-current="page"' : ''}>${label}</button>`).join('')}</nav><span class="identity-chip">${esc(data.profile.username)} · ${teacher ? 'Teacher' : 'Student'}</span></div><nav class="location-path" aria-label="You are here">${crumbs.join('<span class="path-separator" aria-hidden="true">/</span>')}</nav>`;
+}
+let followLogs = true;
+function environmentView() {
+  const state = data.status?.environment;
+  const c = course(), l = lesson();
+  if (data.profile?.role !== 'teacher' || !state || !l || !c || !state.folder.endsWith('/' + c.id + '/' + l.id + '/starter')) return '';
+  return `<section class="environment-console" aria-label="Nix environment preparation"><header><div><div class="eyebrow">LIVE ENVIRONMENT LOG</div><h2 id="environment-phase">${esc(state.phase)}</h2></div><span id="environment-running" class="badge">${state.running ? 'Running' : 'Finished'}</span></header><p class="muted">${esc(state.folder)}</p><div class="log-tools"><label><input type="checkbox" data-follow-logs ${followLogs ? 'checked' : ''}> Follow output</label>${button('Copy full log', 'copy-environment-log', { courseId: c.id, lessonId: l.id }, 'quiet')}${button('Open full log', 'open-environment-log', { courseId: c.id, lessonId: l.id }, 'quiet')}<button data-cancel-environment ${state.running ? '' : 'hidden'}>Cancel preparation</button></div><pre id="environment-log" tabindex="0" aria-label="Nix output">${esc(state.log.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, ''))}</pre><small>All output is saved beside the starter folder in .scrim-environment.log. This view shows the latest 160 KB.</small></section>`;
+}
+function updateEnvironment(state) {
+  data.status = { ...data.status, environment: state };
+  const log = document.getElementById('environment-log');
+  if (!app.querySelector('#environment-log')) { rememberForm(); render(); return; }
+  log.textContent = state.log.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
+  document.getElementById('environment-phase').textContent = state.phase;
+  document.getElementById('environment-running').textContent = state.running ? 'Running' : 'Finished';
+  const cancel = app.querySelector('[data-cancel-environment]'); if (cancel) cancel.hidden = !state.running;
+  if (followLogs) log.scrollTop = log.scrollHeight;
 }
 function settings() { return title('Your setup', 'Scrimba settings', 'Account details and environment configuration.') + `<div class="hero"><h2>${esc(data.profile?.username)}</h2><p class="muted">${esc(data.profile?.email)} · ${esc(data.profile?.role)}</p><div class="actions">${button('Manage account', 'account', {}, 'primary')}${button('Sign out', 'logout', {}, 'quiet')}</div></div>` + section('Course environment', `<p>Course terminals and checks use the lesson’s locked Nix environment.</p><div class="actions">${button('Course environment details', 'retry-environment')}${button('Open extension settings', 'settings')}</div>`) + section('On this device', `<p class="muted">Playback history and workspaces are stored locally. Course completion is saved to your account.</p><p><small>API: ${esc(data.apiUrl)}</small></p>`); }
 function render(focus = false) {
   if (!data.profile) {
-    app.innerHTML = `<main class="page">${title('Scrimba', 'Watch it. Try it. Make it yours.', 'Interactive coding lessons, right beside your editor.')}<div class="hero"><h2>Learn by changing the code</h2><p class="muted">Pause a lesson at any moment and create your own editable workspace from that exact point.</p><div class="actions">${button('Sign in', 'login', {}, 'primary')}${button('Create account', 'register', {}, 'quiet')}</div></div><div id="notice" class="notice error" ${notice ? '' : 'hidden'} role="alert">${esc(notice)}</div></main>`;
+    app.innerHTML = `<main class="page">${developmentSwitcher()}${title('Scrimba', 'Watch it. Try it. Make it yours.', 'Interactive coding lessons, right beside your editor.')}<div class="hero"><h2>Learn by changing the code</h2><p class="muted">Pause a lesson at any moment and create your own editable workspace from that exact point.</p><div class="actions">${button('Sign in', 'login', {}, 'primary')}${button('Create account', 'register', {}, 'quiet')}</div></div><div id="notice" class="notice error" ${notice ? '' : 'hidden'} role="alert">${esc(notice)}</div></main>`;
     return;
   }
   let body = '';
   const teacher = data.profile.role === 'teacher';
-  if (!teacher && ['studio', 'courses', 'lesson', 'record', 'new-course', 'new-lesson', 'challenge', 'chapter'].includes(route.page)) route = { page: 'learn' };
+  if (!teacher && ['studio', 'courses', 'lesson', 'record', 'new-course', 'new-lesson', 'challenge'].includes(route.page)) route = { page: 'learn' };
   switch (route.page) {
     case 'learn': body = teacher ? studio() : learn(); break;
     case 'browse': body = browse(); break;
@@ -146,16 +183,18 @@ function render(focus = false) {
     case 'new-lesson': body = newLesson(); break;
     case 'lesson': body = teacherLesson(); break;
     case 'record': body = record(); break;
-    case 'chapter': body = marker(false); break;
     case 'challenge': body = marker(true); break;
     default: body = settings();
   }
-  app.innerHTML = `<main class="page"><nav class="breadcrumbs" aria-label="Navigation">${history.length ? '<button class="link" data-back>← Back</button><span>/</span>' : ''}${nav(teacher ? 'Studio' : 'Learn', teacher ? 'studio' : 'learn', {}, 'link')}${nav(teacher ? 'Courses' : 'Browse', teacher ? 'courses' : 'browse', {}, 'link')}${nav('Workspaces', 'workspaces', {}, 'link')}</nav><div id="notice" class="notice ${noticeError ? 'error' : 'success'}" ${notice ? '' : 'hidden'} role="${noticeError ? 'alert' : 'status'}">${esc(notice)}</div><div id="operation" class="notice" role="status" ${busy ? '' : 'hidden'}>${esc(operation || 'Working…')}</div>${(data.errors || []).filter(e => [route.page, 'local courses', 'workspaces'].includes(e.area)).map(e => `<div class="notice error">${esc(e.message)} <span>${button('Try again', 'refresh')}</span></div>`).join('')}${body}</main>`;
+  app.innerHTML = `<main class="page">${locationHeader(teacher)}${developmentSwitcher()}<div id="notice" class="notice ${noticeError ? 'error' : 'success'}" ${notice ? '' : 'hidden'} role="${noticeError ? 'alert' : 'status'}">${esc(notice)}</div><div id="operation" class="notice" role="status" ${busy ? '' : 'hidden'}>${esc(operation || 'Saving your changes…')}</div>${(data.errors || []).filter(e => [route.page, 'local courses', 'workspaces'].includes(e.area)).map(e => `<div class="notice error">${esc(e.message)} <span>${button('Try again', 'refresh')}</span></div>`).join('')}${body}${environmentView()}</main>`;
   restoreForm(); setBusy();
+  const custom = app.querySelector('[data-custom-runtime]'); if (custom) custom.hidden = app.querySelector('[name=template]')?.value !== 'custom';
+  const log = document.getElementById('environment-log'); if (log && followLogs) log.scrollTop = log.scrollHeight;
   if (focus) { document.getElementById('page-title')?.focus({ preventScroll: true }); window.scrollTo(0, positions[key()] || 0); }
 }
 function setBusy() {
   for (const element of app.querySelectorAll('[data-action],button[type=submit]')) {
+    if (['copy-environment-log', 'open-environment-log'].includes(element.dataset.action)) continue;
     if (busy && !Object.hasOwn(element.dataset, 'previousDisabled')) { element.dataset.previousDisabled = String(element.disabled); element.disabled = true; }
     else if (element.dataset.previousDisabled) { element.disabled = element.dataset.previousDisabled === 'true'; delete element.dataset.previousDisabled; }
   }
@@ -167,6 +206,7 @@ app.addEventListener('click', event => {
   if (target.dataset.route) go(JSON.parse(target.dataset.route));
   else if (target.hasAttribute('data-back')) { const previous = history.pop(); if (previous) go(previous, false); }
   else if (target.hasAttribute('data-clear-filters')) { filter = { query: '', level: '', tag: '' }; persist(); render(); }
+  else if (target.hasAttribute('data-cancel-environment')) vscode.postMessage({ type: 'action', action: 'cancel-environment' });
   else if (target.dataset.action) send(target.dataset.action, JSON.parse(target.dataset.values || '{}'));
 });
 let draggedLesson;
@@ -195,10 +235,11 @@ app.addEventListener('input', event => {
     const command=app.querySelector('[name=testCmd]');const check=document.getElementById('check-preview');if(check)check.textContent=command?.value.trim()?'Students run an automated check in the course environment.':'Students mark this challenge complete manually.';
   }
 });
-app.addEventListener('change', event => { if (event.target.dataset.filter) { filter[event.target.dataset.filter] = event.target.value; persist(); render(); } else rememberForm(); });
+app.addEventListener('change', event => { if (event.target.hasAttribute('data-dev-account') && event.target.value) { vscode.postMessage({ type: 'dev-switch', userId: event.target.value }); return; } if (event.target.hasAttribute('data-follow-logs')) { followLogs = event.target.checked; return; } if (event.target.name === 'template') { const custom = app.querySelector('[data-custom-runtime]'); if (custom) custom.hidden = event.target.value !== 'custom'; } if (event.target.dataset.filter) { filter[event.target.dataset.filter] = event.target.value; persist(); render(); } else rememberForm(); });
 window.addEventListener('message', event => {
   const message = event.data;
-  if (message.type === 'reset') { data = {}; drafts = {}; history = []; positions = {}; route = { page: 'learn' }; persist(); render(); }
+  if (message.type === 'environment') updateEnvironment(message.state);
+  if (message.type === 'reset') { courseDetail = undefined; data = {}; drafts = {}; history = []; positions = {}; route = { page: 'learn' }; persist(); render(); }
   if (message.type === 'data') {
     rememberForm(); data = message.data;
     if (message.route && (message.route.page !== route.page || message.route.courseId !== route.courseId || message.route.lessonId !== route.lessonId)) { history.push(route); route = message.route; }
@@ -208,15 +249,15 @@ window.addEventListener('message', event => {
   if (message.type === 'navigate') go(message.route);
   if (message.type === 'course') { if (message.course.id === route.courseId) { courseDetail = message.course; render(); } }
   if (message.type === 'status') {
-    const previous = data.status?.recordingPhase; data.status = message.status;
+    const previous = data.status?.recordingPhase; const environment = data.status?.environment; data.status = message.status; if (!data.status.environment) data.status.environment = environment;
     const timer = document.getElementById('record-timer'); if (timer) timer.textContent = time(message.status.elapsedMs);
-    if (previous !== message.status.recordingPhase && ['record', 'studio', 'challenge', 'chapter'].includes(route.page)) { rememberForm(); render(); }
+    if (previous !== message.status.recordingPhase && ['record', 'studio', 'challenge'].includes(route.page)) { rememberForm(); render(); }
   }
   if (message.type === 'operation') {
     if (message.busy && !busy) { busy = true; operation = message.message; setBusy(); }
     else if (!message.busy) { busy = false; setBusy(); }
     else operation = message.message;
-    const element = document.getElementById('operation'); if (element) { element.hidden = !busy; element.textContent = operation || 'Working…'; }
+    const element = document.getElementById('operation'); if (element) { element.hidden = !busy; element.textContent = operation || 'Saving your changes…'; }
   }
   if (message.type === 'failure' || message.type === 'success') {
     notice = message.message; noticeError = message.type === 'failure';

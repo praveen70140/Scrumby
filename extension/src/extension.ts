@@ -47,6 +47,17 @@ export async function activate(context: vscode.ExtensionContext) {
     interfaceOperations++;
     try { return await vscode.commands.executeCommand(command, ...args); }
     finally { interfaceOperations--; }
+  }, async () => {
+    if (starting || stopping || loadingLesson) throw new Error('Finish preparing the current lesson before switching accounts.');
+    await recent.save();
+    await learning.persist();
+    player.pause();
+    companion.dispose();
+    browser.dispose();
+    states.reset();
+    session.lessonMeta = { id: '', courseId: '', title: '', durationMs: 0 };
+    session.lessonDir = ''; session.teacherDir = ''; session.activeFork = null;
+    session.events = []; session.initialFiles = {}; session.recordingPhase = 'idle';
   });
   const sidebar = new Sidebar(context, experience);
   const publisher = new Publisher(api);
@@ -203,7 +214,6 @@ export async function activate(context: vscode.ExtensionContext) {
     })();
     try { await stopping; } finally { stopping = undefined; }
   });
-  command('scrim.markChapter', () => experience.show({ page: 'chapter', courseId: session.lessonMeta.courseId, lessonId: session.lessonMeta.id }));
   command('scrim.addChallenge', () => experience.show({ page: 'challenge', courseId: session.lessonMeta.courseId, lessonId: session.lessonMeta.id }));
   const markerTime = (values: any) => {
     if (!recorder || !session.isRecording || Number(values.recordingStartedAt) !== session.recordingStartMs) throw new Error('This marker belongs to a recording that has ended. Reopen the marker form.');
@@ -211,7 +221,6 @@ export async function activate(context: vscode.ExtensionContext) {
     if (!Number.isFinite(timestamp) || timestamp < 0 || timestamp > session.recordingElapsedMs) throw new Error('Invalid marker timestamp.');
     return timestamp;
   };
-  command('scrim.saveChapter', (values: any) => recorder!.addChapter(String(values.title).trim(), markerTime(values)));
   command('scrim.saveChallenge', (values: any) => {
     const timestamp = markerTime(values), timeout = Number(values.timeLimitS);
     if (!Number.isInteger(timeout) || timeout < 1 || timeout > 600) throw new Error('Use a check time limit between 1 and 600 seconds.');

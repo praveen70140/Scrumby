@@ -12,6 +12,23 @@ const getJwtSecret = () => {
   return secret;
 };
 
+// Passwordless development access is an explicit server opt-in and never runs in production.
+const developmentAuthEnabled = () => process.env.SCRIM_DEV_AUTH === 'true' && process.env.NODE_ENV !== 'production';
+authRouter.get('/dev/users', async c => {
+  if (!developmentAuthEnabled()) return c.json({ error: 'Not found' }, 404);
+  const users = await db.user.findMany({ select: { id: true, email: true, username: true, role: true }, orderBy: { username: 'asc' } });
+  return c.json(users);
+});
+authRouter.post('/dev/login', async c => {
+  if (!developmentAuthEnabled()) return c.json({ error: 'Not found' }, 404);
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.userId !== 'string') return c.json({ error: 'Choose a development account.' }, 400);
+  const user = await db.user.findUnique({ where: { id: body.userId }, select: { id: true, email: true, username: true, role: true } });
+  if (!user) return c.json({ error: 'Account no longer exists.' }, 404);
+  const token = jwt.sign({ sub: user.id, email: user.email, role: user.role, development: true }, getJwtSecret(), { expiresIn: '2h' });
+  return c.json({ token, user });
+});
+
 const rateLimitMap = new Map<string, { count: number, resetAt: number }>();
 const rateLimitMiddleware = async (c: Context, next: Next) => {
   // Use the platform-provided client address; fall back to a constant so rate-limiting still works

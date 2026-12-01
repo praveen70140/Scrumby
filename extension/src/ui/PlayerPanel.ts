@@ -155,7 +155,6 @@ export class PlayerPanel {
     const webcamUri = `http://127.0.0.1:${port}/webcam.mp4?t=${Date.now()}`;
     const cspSource = this.panel!.webview.cspSource;
 
-    const chapters = this.session.events.filter(e => e.type === 'chapter');
     const challenges = this.session.events.filter(e => e.type === 'challenge');
 
     const duration = this.session.lessonMeta.durationMs || 100000;
@@ -199,7 +198,6 @@ export class PlayerPanel {
 
           /* Markers */
           .marker { position: absolute; top: 50%; transform: translate(-50%, -50%); cursor: pointer; z-index: 2; }
-          .marker.chapter { width: 4px; height: 10px; background: #fff; border-radius: 2px; }
           .marker.challenge { width: 8px; height: 8px; background: #FFD700; transform: translate(-50%, -50%) rotate(45deg); }
           .marker.fork { width: 10px; height: 10px; background: #b56cff; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgba(181,108,255,0.35), 0 0 8px rgba(181,108,255,0.8); z-index: 4; }
           .marker.fork:hover { transform: translate(-50%, -50%) scale(1.3); }
@@ -330,7 +328,6 @@ export class PlayerPanel {
 
           const durationMs = ${duration};
           const startTimeMs = ${startTimeMs};
-          const chapters = ${serializeForInlineScript(chapters)};
           const challenges = ${serializeForInlineScript(challenges)};
           const forks = ${serializeForInlineScript(forks)};
           const settings = vscode.getState() || {};
@@ -347,7 +344,7 @@ export class PlayerPanel {
           function finishLesson(next) { document.getElementById('completeLesson').disabled=true;document.getElementById('nextLesson').disabled=true;vscode.postMessage({command:next?'nextLesson':'completeLesson'}); }
           function updateOutline() {
             const outline=document.getElementById('outline');outline.replaceChildren();
-            const entries=[...chapters.map(c=>({label:'Chapter: '+c.title,t:c.t})),...challenges.map(c=>({label:'Challenge: '+c.prompt,t:c.t})),...forks.map(f=>({label:'Workspace: '+f.label,t:f.t-startTimeMs,id:f.id}))].sort((a,b)=>a.t-b.t);
+            const entries=[...challenges.map(c=>({label:'Challenge: '+c.prompt,t:c.t})),...forks.map(f=>({label:'Workspace: '+f.label,t:f.t-startTimeMs,id:f.id}))].sort((a,b)=>a.t-b.t);
             for(const entry of entries){const button=document.createElement('button');button.textContent=fmt(entry.t)+' · '+entry.label;button.onclick=()=>entry.id?vscode.postMessage({command:'openFork',forkId:entry.id}):seekToTime(entry.t);outline.appendChild(button);}
           }
           updateOutline();
@@ -425,7 +422,6 @@ export class PlayerPanel {
               track.appendChild(el);
             });
           }
-          addMarker(chapters, 'chapter', c => 'Chapter: ' + c.title, c => c.t);
           addMarker(challenges, 'challenge', c => 'Challenge: ' + c.prompt, c => c.t);
           const openSnapshot = f => vscode.postMessage({ command: 'openFork', forkId: f.id });
           const snapshotLabel = f => f.label + ' · Click to open this workspace';

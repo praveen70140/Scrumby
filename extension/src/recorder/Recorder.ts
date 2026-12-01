@@ -13,7 +13,7 @@ import { StateHydrator } from '../player/StateHydrator';
 /**
  * Recorder orchestrates a complete recording session:
  *   start() → captures audio, webcam, browser screen, and VS Code events
- *   addChapter() / addChallenge() → inserts markers into the event log
+ *   addChallenge() → inserts markers into the event log
  *   stop() → finalizes all streams and writes lesson.scrim + media files
  */
 export class Recorder {
@@ -76,11 +76,6 @@ export class Recorder {
     this.session.recordingCaptureStartMs = startedAt;
     this.session.isRecording = true;
     this.session.recordingPhase = 'recording';
-  }
-
-  public addChapter(title: string, timestampMs?: number): void {
-    const t = (timestampMs ?? this.session.recordingElapsedMs) + (this.session.recordingCaptureStartMs - this.session.recordingStartMs);
-    this.session.recordedEvents.push({ t, type: 'chapter', title, description: '' });
   }
 
   public addChallenge(id: string, prompt: string, testCmd: string, hint: string = '', allowSkip: boolean = false, timestampMs?: number, timeLimitS: number = 30): void {
