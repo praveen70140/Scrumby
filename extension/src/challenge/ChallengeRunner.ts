@@ -8,6 +8,7 @@ const execFile = util.promisify(childProcess.execFile);
 export interface ChallengeResult {
   passed: boolean;
   output: string;
+  category?: 'environment' | 'timeout' | 'test';
 }
 
 export class ChallengeRunner {
@@ -15,8 +16,9 @@ export class ChallengeRunner {
     const command = testCmd.trim();
     if (!command) return { passed: false, output: 'No challenge test command was configured.' };
 
+    try { await requireEnvironment(workspacePath); }
+    catch (error: any) { return { passed: false, output: error.message, category: 'environment' }; }
     try {
-      await requireEnvironment(workspacePath);
       const args = [...developArgs(workspacePath), '--command', 'sh', '-c', command];
       const executable = 'nix';
       const { stdout, stderr } = await execFile(executable, args, {
@@ -29,6 +31,7 @@ export class ChallengeRunner {
     } catch (error: any) {
       return {
         passed: false,
+        category: error.killed || error.code === 'ETIMEDOUT' ? 'timeout' : 'test',
         output: [error?.stdout, error?.stderr, error?.message].filter(Boolean).join('\n') || 'Test failed.',
       };
     }

@@ -268,6 +268,7 @@ export function capturePage(): string {
   }
 
   startBtn.addEventListener('click', async () => {
+    if (starting || recording || finished) return;
     starting = true;
     startBtn.disabled = videoToggle.disabled = audioToggle.disabled = true;
     try {
@@ -283,6 +284,12 @@ export function capturePage(): string {
       createRecorder(canvasStream, 'webcam');
       createRecorder(destination.stream, 'audio');
       usedAudio = !!microphone; usedVideo = !!camera;
+      for (let count = 3; count > 0; count--) {
+        if (finished) return;
+        message('Starting in ' + count + '… Return to your lesson project.');
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      if (finished) return;
       recordingStartedAt = performance.now();
       recorders.forEach(recorder => {
         recorder.start(1000);

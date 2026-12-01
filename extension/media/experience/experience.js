@@ -1,0 +1,229 @@
+/* The extension host owns data and operations. This document owns navigation, focus, and drafts. */
+const vscode = acquireVsCodeApi();
+const stored = vscode.getState() || {};
+let route = stored.route || { page: 'learn' }, history = stored.history || [], drafts = stored.drafts || {}, positions = stored.positions || {};
+let skipDraft = false;
+let data = {}, courseDetail, busy = false, notice = '', noticeError = false, operation = '', filter = stored.filter || { query: '', level: '', tag: '' }, markerTime, markerRecording;
+const app = document.getElementById('app');
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const time = ms => { const seconds = Math.floor(Math.max(0, ms || 0) / 1000); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'); };
+const key = () => [route.page, route.courseId, route.lessonId].join(':');
+const persist = () => vscode.setState({ route, history, drafts, positions, filter });
+const button = (label, action, values = {}, kind = '', disabled = false) => `<button class="${kind}" data-action="${esc(action)}" data-values="${esc(JSON.stringify(values))}" ${disabled ? 'disabled' : ''}>${esc(label)}</button>`;
+const nav = (label, page, values = {}, kind = '') => `<button class="${kind}" data-route="${esc(JSON.stringify({ page, ...values }))}">${esc(label)}</button>`;
+const badge = (text, good = false) => `<span class="badge${good ? ' good' : ''}">${esc(text)}</span>`;
+const empty = (title, text, action = '') => `<div class="empty"><h2>${esc(title)}</h2><p>${esc(text)}</p>${action}</div>`;
+const title = (eyebrow, heading, description = '', actions = '') => `<header class="top"><div class="heading"><div class="eyebrow">${esc(eyebrow)}</div><h1 tabindex="-1" id="page-title">${esc(heading)}</h1>${description ? `<p class="muted">${esc(description)}</p>` : ''}</div><div class="toolbar">${actions}</div></header>`;
+const section = (name, content) => `<section class="section"><h2>${esc(name)}</h2>${content}</section>`;
+const fields = (label, name, value = '', hint = '', type = 'text', required = false) => `<div class="field"><label>${esc(label)}<input name="${esc(name)}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} maxlength="${name === 'title' ? 200 : 2000}">${hint ? `<small>${esc(hint)}</small>` : ''}</label></div>`;
+const area = (label, name, value = '', hint = '') => `<div class="field"><label>${esc(label)}<textarea name="${esc(name)}" maxlength="10000">${esc(value)}</textarea>${hint ? `<small>${esc(hint)}</small>` : ''}</label></div>`;
+const select = (label, name, choices, value = '') => `<div class="field"><label>${esc(label)}<select name="${esc(name)}">${choices.map(([v, text]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label></div>`;
+const hidden = (name, value) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`;
+const form = (action, content, label) => `<form data-form="${esc(action)}">${content}<div class="actions"><button type="submit" class="primary">${esc(label)}</button><span class="muted">${action.startsWith('create') ? 'Draft kept on this device until submitted.' : ''}</span></div></form>`;
+function rememberForm() {
+  const current = app.querySelector('form[data-form]');
+  if (current && !skipDraft) drafts[key()] = Object.fromEntries(Array.from(current.elements).filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? e.checked : e.value]));
+  positions[key()] = window.scrollY;
+  skipDraft = false;
+  persist();
+}
+function restoreForm() {
+  const draft = drafts[key()];
+  if (!draft) return;
+  for (const element of app.querySelectorAll('form [name]')) if (Object.hasOwn(draft, element.name) && element.type !== 'hidden') {
+    if (element.type === 'checkbox') element.checked = draft[element.name]; else element.value = draft[element.name];
+  }
+}
+function go(next, addHistory = true) {
+  rememberForm();
+  if (addHistory) history.push(route);
+  route = next; notice = ''; operation = '';
+  if (['challenge', 'chapter'].includes(route.page)) {
+    route.markerTimeMs = data.status?.elapsedMs || 0; route.recordingStartedAt = data.status?.recordingStartedAt;
+  }
+  persist();
+  render(true);
+  vscode.postMessage({ type: 'navigate', route });
+}
+function course() { return data.courses?.find(c => c.id === route.courseId) || (courseDetail?.id === route.courseId ? courseDetail : undefined) || data.enrollments?.find(e => e.course.id === route.courseId)?.course; }
+function lesson() { return course()?.lessons?.find(l => l.id === route.lessonId); }
+function lessonState(l) {
+  if (data.status?.recordingPhase && data.status.lesson?.id === l.id && !['idle', 'ready'].includes(data.status.recordingPhase)) return data.status.recordingPhase;
+  if (l.recording?.phase === 'failed') return 'Needs attention';
+  if (l.recording?.phase === 'processing') return 'Processing';
+  if (l.published && l.recording?.revision && l.recording.revision !== l.recording.publishedRevision) return 'Unpublished changes';
+  if (l.published) return 'Published';
+  return l.ready ? 'Ready for review' : l.recorded ? 'Processing' : 'Draft';
+}
+function courseCard(c, teacher = false) {
+  const enrollment = data.enrollments?.find(e => e.course.id === c.id);
+  return `<article class="card"><div class="meta">${c.level ? badge(c.level) : ''}${teacher ? badge(c.published ? 'Published' : 'Draft', c.published) : ''}</div><h2>${esc(c.title)}</h2><p class="muted">${esc(c.description || 'Open this course to explore its lessons.')}</p><div class="chips">${(c.tags || []).map(t => badge(t)).join('')}</div>${enrollment ? `<small>${enrollment.completedCount} of ${enrollment.totalCount} lessons completed</small><progress value="${enrollment.completedCount}" max="${enrollment.totalCount || 1}" aria-label="Course completion"></progress>` : ''}<div class="actions">${nav(teacher ? 'Open course' : enrollment ? 'Continue course' : 'Explore course', 'course', { courseId: c.id }, 'quiet')}</div></article>`;
+}
+function learn() {
+  const recent = data.recent?.[0];
+  const resume = recent ? `<div class="hero"><div class="eyebrow">Continue learning</div><h2>${esc(recent.title)}</h2><p class="muted">Saved at ${time(recent.positionMs)} · Viewing history is saved on this device.</p><div class="actions">${button('Continue at ' + time(recent.positionMs), 'resume', recent, 'primary')}${nav('View workspaces', 'workspaces', {}, 'link')}</div></div>` : empty('Make the code your own', 'Find a course, watch a lesson, and open an editable copy of the code at any moment.', nav('Browse courses', 'browse', {}, 'primary'));
+  return title('Your learning workspace', 'Pick up where you left off', 'A lesson to watch. A project to explore.', nav('Browse courses', 'browse', {}, 'quiet')) + resume + section('Your courses', data.enrollments?.length ? `<div class="grid">${data.enrollments.map(e => courseCard(e.course)).join('')}</div>` : '<p class="muted">Courses you enroll in will appear here.</p>') + (data.workspaces?.length ? section('Recent workspaces', workspaceRows(data.workspaces.slice(0, 3))) : '');
+}
+function browse() {
+  const q = filter.query.toLowerCase();
+  const courses = (data.catalog || []).filter(c => (!filter.level || c.level === filter.level) && (!filter.tag || c.tags?.includes(filter.tag)) && [c.title, c.description, c.level, ...(c.tags || [])].join(' ').toLowerCase().includes(q));
+  const tags = [...new Set((data.catalog || []).flatMap(c => c.tags || []))].sort();
+  return title('Course library', 'Find your next project', 'Search by title, topic, or level.') + `<div class="filters"><label class="sr-only" for="search">Search courses</label><input id="search" data-filter="query" type="search" placeholder="Search courses…" value="${esc(filter.query)}"><label class="sr-only" for="level-filter">Filter by level</label><select id="level-filter" data-filter="level"><option value="">All levels</option>${['beginner', 'intermediate', 'advanced'].map(l => `<option ${filter.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select><label class="sr-only" for="tag-filter">Filter by topic</label><select id="tag-filter" data-filter="tag"><option value="">All topics</option>${tags.map(t => `<option ${filter.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div><div class="meta"><small role="status">${courses.length} ${courses.length === 1 ? 'course' : 'courses'}</small>${filter.query || filter.level || filter.tag ? '<button class="link" data-clear-filters>Clear filters</button>' : ''}</div><div class="section">${courses.length ? `<div class="grid">${courses.map(c => courseCard(c)).join('')}</div>` : empty('No courses here yet', filter.query || filter.level || filter.tag ? 'Try another search or clear your filters.' : 'Published courses will appear here.', button('Refresh courses', 'refresh'))}</div>`;
+}
+function studentCourse(c) {
+  if (!c) return empty('Opening course…', 'Getting the lesson outline.', button('Try again', 'refresh'));
+  const enrolled = data.enrollments?.find(e => e.course.id === c.id);
+  const lessons = c.lessons || [];
+  const next = enrolled?.course.lessons.find(l => !l.completed) || lessons.find(l => l.published);
+  return title('Course', c.title, c.description || '', enrolled && next ? button(enrolled.completedCount ? 'Continue course' : 'Start first lesson', 'play', { courseId: c.id, lessonId: next.id }, 'primary') : !enrolled ? button('Enroll', 'enroll', { courseId: c.id }, 'primary') : badge('Course completed', true)) + `<div class="meta">${c.level ? badge(c.level) : ''}${(c.tags || []).map(t => badge(t)).join('')}</div>` + section('Lesson outline', lessons.length ? lessons.map((l, i) => {
+    const completed = enrolled?.course.lessons.find(item => item.id === l.id)?.completed;
+    return `<div class="row"><div class="time muted">${String(i + 1).padStart(2, '0')}</div><div class="row-main"><h3>${esc(l.title)}</h3><small>${l.duration_ms ? time(l.duration_ms) + ' · ' : ''}${completed ? 'Completed' : enrolled ? 'Ready to watch' : 'Enroll to watch'}${l.has_challenge ? ' · Includes a challenge' : ''}</small></div>${enrolled ? button(completed ? 'Review' : 'Watch', 'play', { courseId: c.id, lessonId: l.id }, 'quiet') : ''}</div>`;
+  }).join('') : empty('Lessons are being prepared', 'Check back when the teacher publishes the first lesson.'));
+}
+function workspaceRows(workspaces) {
+  return workspaces.map(w => `<article class="row"><div class="row-main"><h3>${esc(w.label)}</h3><small>${esc(w.lessonTitle)} · ${time(w.timestampMs - w.screenStartMs)}${w.challenge ? ' · Challenge' : ''}</small><small>${esc(w.courseTitle)}${w.updatedAt ? ' · Last opened ' + esc(new Date(w.updatedAt).toLocaleDateString()) : ''}</small><details><summary>Workspace options</summary><div class="actions">${button('Open in separate window', 'separate-workspace', w, 'quiet')}${button('Reveal folder', 'reveal-workspace', w, 'quiet')}${button('Move workspace to Trash', 'delete-workspace', w, 'danger')}</div><form data-inline-form="rename-workspace">${hidden('id', w.id)}${hidden('lessonId', w.lessonId)}<label>Workspace name<input name="label" maxlength="120" required value="${esc(w.label)}"></label><div class="actions"><button type="submit">Save name</button></div></form></details></div>${button('Open workspace', 'workspace', w, 'quiet')}</article>`).join('');
+}
+function workspaces() {
+  const groups = new Map();
+  for (const w of data.workspaces || []) { const k = w.lessonId; groups.set(k, [...(groups.get(k) || []), w]); }
+  return title('Your editable code', 'Workspaces', 'Each workspace keeps your code separate from the recorded lesson.', button('Refresh', 'refresh', {}, 'quiet')) + (groups.size ? [...groups.values()].map(ws => section(ws[0].lessonTitle, workspaceRows(ws))).join('') : empty('Your experiments belong here', 'While watching a lesson, choose “Try this code” to create your first editable workspace.', nav('Browse courses', 'browse', {}, 'primary')));
+}
+function studio() {
+  const courses = data.courses || [];
+  const attention = courses.flatMap(c => c.lessons.map(l => ({ ...l, courseId: c.id, courseTitle: c.title }))).filter(l => !l.published || l.recording?.phase === 'failed' || (l.recording?.revision && l.recording.revision !== l.recording.publishedRevision));
+  return title('Teacher studio', 'Good lessons start here', 'Prepare, record, review, and publish in one place.', nav('Create course', 'new-course', {}, 'primary')) + (data.status?.recordingPhase !== 'idle' && data.status?.lesson?.id ? `<div class="hero"><div class="eyebrow">Current session</div><h2>${esc(data.status.lesson.title)}</h2><p>${esc(data.status.recordingPhase)}</p><div class="actions">${nav('Return to recording', 'record', { courseId: data.status.lesson.courseId, lessonId: data.status.lesson.id }, 'primary')}</div></div>` : '') + section('Up next', attention.length ? attention.slice(0, 8).map(l => `<div class="row"><div class="row-main"><h3>${esc(l.title)}</h3><small>${esc(l.courseTitle)} · ${esc(lessonState(l))}</small></div>${nav(l.ready ? 'Review recording' : 'Prepare lesson', 'lesson', { courseId: l.courseId, lessonId: l.id }, 'quiet')}</div>`).join('') : empty(courses.length ? 'You’re all caught up' : 'Create your first course', courses.length ? 'Your published lessons are ready for students.' : 'Give your course a name, then add its first coding lesson.', nav('Create course', 'new-course', {}, 'primary'))) + section('Your courses', `<div class="grid">${courses.map(c => courseCard(c, true)).join('')}</div>`);
+}
+function teacherCourse(c) {
+  if (!c) return empty('Course unavailable', 'Refresh to reload your local and published courses.', button('Refresh', 'refresh'));
+  const details = form('save-course', hidden('courseId', c.id) + fields('Course title', 'title', c.title, '', 'text', true) + area('Description', 'description', c.description) + fields('Topics', 'tags', (c.tags || []).join(', '), 'Separate topics with commas.') + select('Level', 'level', [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']], c.level), 'Save course details');
+  return title('Your course', c.title, `${c.lessons.length} lessons · ${c.published ? 'Published' : 'Draft'}`, nav('Add lesson', 'new-lesson', { courseId: c.id }, 'primary')) + (c.localOnly ? '<div class="notice">These local files are preserved, but the course is not in your server account. Server actions may be unavailable.</div>' : '') + section('Lessons', c.lessons.length ? c.lessons.map((l, i) => `<article class="row" draggable="true" data-lesson-id="${esc(l.id)}"><div class="time muted" aria-hidden="true">⋮⋮ ${String(i + 1).padStart(2, '0')}</div><div class="row-main">${nav(l.title, 'lesson', { courseId: c.id, lessonId: l.id }, 'row-button')}<small>${esc(lessonState(l))}</small><details><summary>Lesson options</summary><div class="actions">${button('Move up', 'move', { courseId: c.id, lessonId: l.id, direction: 'up' }, 'quiet', i === 0)}${button('Move down', 'move', { courseId: c.id, lessonId: l.id, direction: 'down' }, 'quiet', i === c.lessons.length - 1)}${button('Delete from server', 'delete-lesson', { courseId: c.id, lessonId: l.id }, 'danger')}</div></details></div>${l.ready ? button('Review recording', 'preview', { courseId: c.id, lessonId: l.id }, 'quiet') : nav('Prepare recording', 'record', { courseId: c.id, lessonId: l.id }, 'quiet')}</article>`).join('') : empty('Add the first lesson', 'Choose a runtime and we’ll prepare the starter project.', nav('Add lesson', 'new-lesson', { courseId: c.id }, 'primary'))) + `<section class="section"><details><summary>Course details</summary>${details}</details><details><summary>Delete course from server</summary><p class="muted">Local project files and recordings will be kept.</p><div class="actions">${button('Delete from server', 'delete-course', { courseId: c.id }, 'danger')}</div></details></section>`;
+}
+function newCourse() {
+  return title('Teacher studio', 'Create a course', 'Start with a name. You can refine the details as you go.') + form('create-course', fields('Course title', 'title', '', 'For example: Build a JavaScript soundboard', 'text', true) + area('Description', 'description') + fields('Topics', 'tags', '', 'Separate topics with commas.') + select('Level', 'level', [['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']], 'beginner'), 'Create course');
+}
+function newLesson() {
+  const c = course();
+  return title(c?.title || 'Teacher studio', 'Add a lesson', 'We’ll create a starter project you can edit before recording.') + form('create-lesson', (c ? hidden('courseId', c.id) : select('Course', 'courseId', (data.courses || []).map(c => [c.id, c.title]))) + fields('Lesson title', 'title', '', '', 'text', true) + select('Runtime', 'template', [['node-20', 'Node.js 20'], ['python-312', 'Python 3.12'], ['rust-stable', 'Rust · stable'], ['go-122', 'Go 1.22']]) + '<p class="muted">The project includes a locked course environment. Its first preparation may download tools.</p>', 'Create lesson');
+}
+function teacherLesson() {
+  const c = course(), l = lesson();
+  if (!l) return empty('Lesson unavailable', 'Refresh to reload this course.', button('Refresh', 'refresh'));
+  const ids = { courseId: c.id, lessonId: l.id };
+  const state = lessonState(l);
+  return title(c.title, l.title, '', badge(state, state === 'Published')) + `<div class="split"><div><div class="hero"><div class="eyebrow">${l.recorded ? 'Recording review' : 'Prepare your lesson'}</div><h2>${l.recorded ? 'Review before you publish' : 'Your starter project is ready'}</h2><p class="muted">${l.recorded ? 'Check the recording, chapters, and challenges in the lesson player.' : 'Open the project, prepare your examples, then configure screen capture.'}</p><div class="actions">${l.ready ? button('Review recording', 'preview', ids, 'primary') : nav('Prepare recording', 'record', ids, 'primary')}${button('Open starter project', 'open-teacher', ids, 'quiet')}</div></div>${l.recording?.error ? `<div class="notice error" role="alert">${esc(l.recording.error)}<div class="actions">${button('Retry media processing', 'retry-processing', ids, 'quiet')}</div></div>` : ''}${l.recording?.publicationError ? `<div class="notice error" role="alert">${esc(l.recording.publicationError)}</div>` : ''}${l.recording?.durationMs ? section('Captured', `<p><span class="time">${time(l.recording.durationMs)}</span> · ${l.recording.eventCount || 0} code events</p><div class="meta">${badge(l.recording.hasAudio ? 'Microphone recorded' : 'No microphone')}${badge(l.recording.hasVideo ? 'Camera recorded' : 'No camera')}</div>`) : ''}${l.recorded ? `<div class="section">${nav('Record a replacement', 'record', ids, 'quiet')}<p class="muted">The previous take is preserved in the lesson’s takes folder.</p></div>` : ''}</div><aside><h2>Publication</h2><ul class="steps"><li>${l.recorded ? '✓ Recording saved' : 'Recording needed'}</li><li>${l.ready ? '✓ Media ready' : 'Media not ready'}</li><li>${l.environmentReady ? '✓ Locked environment available' : 'Environment will be checked before recording'}</li></ul><p class="muted">${l.published ? 'Students keep the current published revision until an update finishes.' : 'Students see this lesson after publication.'}</p><div class="actions">${button(l.published ? 'Publish update' : 'Publish lesson', 'publish', ids, 'primary', !l.ready)}</div><p><small>Publication verifies the uploaded files before making the revision available.</small></p></aside></div><details class="section"><summary>Lesson details</summary>${form('save-lesson', hidden('courseId', c.id) + hidden('lessonId', l.id) + fields('Lesson title', 'title', l.title, '', 'text', true), 'Save title')}</details>`;
+}
+function record() {
+  const c = course(), l = lesson();
+  if (!l) return empty('Choose a lesson', 'Open a lesson from your course to prepare recording.', nav('Your courses', 'courses'));
+  const status = data.status || {}, ids = { courseId: c.id, lessonId: l.id };
+  const active = status.lesson?.id === l.id && !['idle', 'ready', 'failed'].includes(status.recordingPhase);
+  if (active) return title(c.title, l.title, 'Recording session') + `<div class="hero"><div class="eyebrow">${esc(status.recordingPhase)}</div><div class="record-timer time" id="record-timer">${time(status.elapsedMs)}</div><p class="muted">${status.recording ? 'Screen, code events, and enabled inputs are being captured. Marker forms do not pause recording.' : ['saving', 'processing'].includes(status.recordingPhase) ? 'Saving your take and preparing playback media. Keep the capture page open until its upload is finished.' : 'Keep the browser capture page open. Select your screen and enabled inputs there.'}</p><div class="actions">${['saving','processing'].includes(status.recordingPhase) ? '<span class="muted">Processing your recording…</span>' : button(status.recording ? 'Stop and save recording' : 'Cancel setup', 'stop', {}, 'primary')}${status.recording ? nav('Add chapter', 'chapter', ids, 'quiet') + nav('Add challenge', 'challenge', ids, 'quiet') : ''}</div></div>`;
+  return title(c.title, 'Prepare recording', l.title) + `<div class="notice">The browser capture page handles screen, microphone, and camera permissions. Recording begins after capture is ready and the countdown finishes.</div>${!data.trusted ? `<div class="notice">Trust this workspace before running course tools. ${button('Manage workspace trust', 'trust')}</div>` : ''}` + form('record', hidden('courseId', c.id) + hidden('lessonId', l.id) + `<fieldset><legend>Project</legend><p>${esc(l.title)}</p><small>${l.environmentReady ? 'Locked environment found. It will be verified before capture.' : 'The environment will be prepared before capture. Downloads appear in the terminal.'}</small></fieldset>` + fields('Application preview URL (optional)', 'previewUrl', '', 'Leave blank for no app preview. For example: http://localhost:5173', 'url') + `<fieldset><legend>Capture setup</legend><ol class="steps"><li>Open and verify the lesson project.</li><li>Choose screen, microphone, and camera in your browser.</li><li>Check the previews, then start the countdown.</li></ol></fieldset>${l.recorded ? '<label class="field"><span><input type="checkbox" name="replace" required> Preserve the previous take and record a replacement.</span></label>' : ''}`, 'Open capture setup');
+}
+function marker(challenge) {
+  const status = data.status || {};
+  if (!status.recording) return empty('No recording is active', 'Start recording before adding a chapter or challenge.', nav('Return to Studio', 'studio'));
+  const meta = hidden('timestampMs', route.markerTimeMs ?? status.elapsedMs) + hidden('recordingStartedAt', route.recordingStartedAt ?? status.recordingStartedAt);
+  return title('Recording continues while you edit', challenge ? 'Add a challenge' : 'Add a chapter', `Attached at ${time(route.markerTimeMs ?? status.elapsedMs)}. This time stays fixed while you write.`) + form(challenge ? 'challenge' : 'chapter', meta + (challenge ? area('Student prompt', 'prompt', '', 'Describe what the student should change or build.') + area('Hint (optional)', 'hint') + fields('Test command (optional)', 'testCmd', '', 'Leave blank for manual completion. Commands run inside the course environment.') + fields('Time limit in seconds', 'timeLimitS', '30', '', 'number') + '<label><span><input type="checkbox" name="allowSkip"> Allow students to skip this challenge</span></label><details><summary>Student preview</summary><div class="hero"><strong>Challenge</strong><p id="prompt-preview">Your prompt will appear here.</p><small id="check-preview">Students mark this challenge complete manually.</small></div></details>' : fields('Chapter title', 'title', '', '', 'text', true)), challenge ? 'Add challenge at this time' : 'Add chapter at this time');
+}
+function settings() { return title('Your setup', 'Scrimba settings', 'Account details and environment configuration.') + `<div class="hero"><h2>${esc(data.profile?.username)}</h2><p class="muted">${esc(data.profile?.email)} · ${esc(data.profile?.role)}</p><div class="actions">${button('Manage account', 'account', {}, 'primary')}${button('Sign out', 'logout', {}, 'quiet')}</div></div>` + section('Course environment', `<p>Course terminals and checks use the lesson’s locked Nix environment.</p><div class="actions">${button('Course environment details', 'retry-environment')}${button('Open extension settings', 'settings')}</div>`) + section('On this device', `<p class="muted">Playback history and workspaces are stored locally. Course completion is saved to your account.</p><p><small>API: ${esc(data.apiUrl)}</small></p>`); }
+function render(focus = false) {
+  if (!data.profile) {
+    app.innerHTML = `<main class="page">${title('Scrimba', 'Watch it. Try it. Make it yours.', 'Interactive coding lessons, right beside your editor.')}<div class="hero"><h2>Learn by changing the code</h2><p class="muted">Pause a lesson at any moment and create your own editable workspace from that exact point.</p><div class="actions">${button('Sign in', 'login', {}, 'primary')}${button('Create account', 'register', {}, 'quiet')}</div></div><div id="notice" class="notice error" ${notice ? '' : 'hidden'} role="alert">${esc(notice)}</div></main>`;
+    return;
+  }
+  let body = '';
+  const teacher = data.profile.role === 'teacher';
+  if (!teacher && ['studio', 'courses', 'lesson', 'record', 'new-course', 'new-lesson', 'challenge', 'chapter'].includes(route.page)) route = { page: 'learn' };
+  switch (route.page) {
+    case 'learn': body = teacher ? studio() : learn(); break;
+    case 'browse': body = browse(); break;
+    case 'workspaces': body = workspaces(); break;
+    case 'studio': body = studio(); break;
+    case 'courses': body = title('Teacher studio', 'Your courses', 'Build a clear path through your lessons.', nav('Create course', 'new-course', {}, 'primary')) + `<div class="grid">${(data.courses || []).map(c => courseCard(c, true)).join('')}</div>`; break;
+    case 'course': body = teacher ? teacherCourse(course()) : studentCourse(course()); break;
+    case 'new-course': body = newCourse(); break;
+    case 'new-lesson': body = newLesson(); break;
+    case 'lesson': body = teacherLesson(); break;
+    case 'record': body = record(); break;
+    case 'chapter': body = marker(false); break;
+    case 'challenge': body = marker(true); break;
+    default: body = settings();
+  }
+  app.innerHTML = `<main class="page"><nav class="breadcrumbs" aria-label="Navigation">${history.length ? '<button class="link" data-back>← Back</button><span>/</span>' : ''}${nav(teacher ? 'Studio' : 'Learn', teacher ? 'studio' : 'learn', {}, 'link')}${nav(teacher ? 'Courses' : 'Browse', teacher ? 'courses' : 'browse', {}, 'link')}${nav('Workspaces', 'workspaces', {}, 'link')}</nav><div id="notice" class="notice ${noticeError ? 'error' : 'success'}" ${notice ? '' : 'hidden'} role="${noticeError ? 'alert' : 'status'}">${esc(notice)}</div><div id="operation" class="notice" role="status" ${busy ? '' : 'hidden'}>${esc(operation || 'Working…')}</div>${(data.errors || []).filter(e => [route.page, 'local courses', 'workspaces'].includes(e.area)).map(e => `<div class="notice error">${esc(e.message)} <span>${button('Try again', 'refresh')}</span></div>`).join('')}${body}</main>`;
+  restoreForm(); setBusy();
+  if (focus) { document.getElementById('page-title')?.focus({ preventScroll: true }); window.scrollTo(0, positions[key()] || 0); }
+}
+function setBusy() {
+  for (const element of app.querySelectorAll('[data-action],button[type=submit]')) {
+    if (busy && !Object.hasOwn(element.dataset, 'previousDisabled')) { element.dataset.previousDisabled = String(element.disabled); element.disabled = true; }
+    else if (element.dataset.previousDisabled) { element.disabled = element.dataset.previousDisabled === 'true'; delete element.dataset.previousDisabled; }
+  }
+  app.setAttribute('aria-busy', String(busy));
+}
+function send(action, values) { rememberForm(); vscode.postMessage({ type: 'action', action, values }); }
+app.addEventListener('click', event => {
+  const target = event.target.closest('button'); if (!target) return;
+  if (target.dataset.route) go(JSON.parse(target.dataset.route));
+  else if (target.hasAttribute('data-back')) { const previous = history.pop(); if (previous) go(previous, false); }
+  else if (target.hasAttribute('data-clear-filters')) { filter = { query: '', level: '', tag: '' }; persist(); render(); }
+  else if (target.dataset.action) send(target.dataset.action, JSON.parse(target.dataset.values || '{}'));
+});
+let draggedLesson;
+app.addEventListener('dragstart', event => { const row=event.target.closest('[data-lesson-id]'); if(!row)return;draggedLesson=row.dataset.lessonId;event.dataTransfer.setData('text/plain',draggedLesson);event.dataTransfer.effectAllowed='move'; });
+app.addEventListener('dragover', event => { if(draggedLesson && event.target.closest('[data-lesson-id]')) {event.preventDefault();event.dataTransfer.dropEffect='move';} });
+app.addEventListener('drop', event => { const row=event.target.closest('[data-lesson-id]');if(!row || !draggedLesson || busy)return;event.preventDefault();const ids=course().lessons.map(l=>l.id);const from=ids.indexOf(draggedLesson),to=ids.indexOf(row.dataset.lessonId);if(from>=0&&to>=0&&from!==to){ids.splice(to,0,ids.splice(from,1)[0]);send('reorder',{courseId:route.courseId,lessonIds:ids});}draggedLesson=undefined; });
+app.addEventListener('dragend',()=>{draggedLesson=undefined;});
+app.addEventListener('submit', event => {
+  const target = event.target;
+  if (!target.dataset.form && !target.dataset.inlineForm) return;
+  event.preventDefault();
+  const values = Object.fromEntries(new FormData(target));
+  for (const checkbox of target.querySelectorAll('input[type=checkbox]')) values[checkbox.name] = checkbox.checked;
+  send(target.dataset.form || target.dataset.inlineForm, values);
+});
+app.addEventListener('input', event => {
+  const target = event.target;
+  if (target.dataset.filter) {
+    const start = target.selectionStart, end = target.selectionEnd, id = target.id;
+    filter[target.dataset.filter] = target.value; persist(); render();
+    const next = document.getElementById(id); next?.focus(); if (start != null && next?.setSelectionRange) next.setSelectionRange(start, end);
+  } else {
+    rememberForm();
+    const prompt=app.querySelector('[name=prompt]');
+    const preview=document.getElementById('prompt-preview');if(preview&&prompt)preview.textContent=prompt.value || 'Your prompt will appear here.';
+    const command=app.querySelector('[name=testCmd]');const check=document.getElementById('check-preview');if(check)check.textContent=command?.value.trim()?'Students run an automated check in the course environment.':'Students mark this challenge complete manually.';
+  }
+});
+app.addEventListener('change', event => { if (event.target.dataset.filter) { filter[event.target.dataset.filter] = event.target.value; persist(); render(); } else rememberForm(); });
+window.addEventListener('message', event => {
+  const message = event.data;
+  if (message.type === 'reset') { data = {}; drafts = {}; history = []; positions = {}; route = { page: 'learn' }; persist(); render(); }
+  if (message.type === 'data') {
+    rememberForm(); data = message.data;
+    if (message.route && (message.route.page !== route.page || message.route.courseId !== route.courseId || message.route.lessonId !== route.lessonId)) { history.push(route); route = message.route; }
+    persist(); render();
+    if (route.page === 'course' && data.profile?.role !== 'teacher') vscode.postMessage({ type: 'navigate', route });
+  }
+  if (message.type === 'navigate') go(message.route);
+  if (message.type === 'course') { if (message.course.id === route.courseId) { courseDetail = message.course; render(); } }
+  if (message.type === 'status') {
+    const previous = data.status?.recordingPhase; data.status = message.status;
+    const timer = document.getElementById('record-timer'); if (timer) timer.textContent = time(message.status.elapsedMs);
+    if (previous !== message.status.recordingPhase && ['record', 'studio', 'challenge', 'chapter'].includes(route.page)) { rememberForm(); render(); }
+  }
+  if (message.type === 'operation') {
+    if (message.busy && !busy) { busy = true; operation = message.message; setBusy(); }
+    else if (!message.busy) { busy = false; setBusy(); }
+    else operation = message.message;
+    const element = document.getElementById('operation'); if (element) { element.hidden = !busy; element.textContent = operation || 'Working…'; }
+  }
+  if (message.type === 'failure' || message.type === 'success') {
+    notice = message.message; noticeError = message.type === 'failure';
+    if (message.clearDraft) { delete drafts[key()]; skipDraft = true; persist(); }
+    const element = document.getElementById('notice');
+    if (element) { element.hidden = !notice; element.className = 'notice ' + (noticeError ? 'error' : 'success'); element.setAttribute('role', noticeError ? 'alert' : 'status'); element.textContent = notice; if (noticeError) element.scrollIntoView({ block: 'nearest' }); }
+  }
+});
+render();
+vscode.postMessage({ type: 'ready' });

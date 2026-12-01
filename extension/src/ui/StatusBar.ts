@@ -30,7 +30,7 @@ export class StatusBar implements vscode.Disposable {
 
   private update(): void {
     const state = this.session.playerState;
-    const time = ScrimSession.formatTime(this.session.currentTimeMs);
+    const time = ScrimSession.formatTime(Math.max(0, this.session.currentTimeMs - (this.session.lessonMeta.screenStartMs || 0)));
 
     // Reset default command and color
     this.item.command = 'scrim.togglePlayPause';
@@ -39,7 +39,7 @@ export class StatusBar implements vscode.Disposable {
     if (state === 'IDLE') {
       this.item.text = `$(play-circle) Scrimba`;
       this.item.tooltip = 'Scrimba';
-      this.item.command = 'scrim.catalog'; // fallback quick entry
+      this.item.command = 'scrim.home'; // fallback quick entry
     } else if (state === 'PLAYING') {
       this.item.text = `$(debug-pause) Scrimba: ${time}`;
       this.item.tooltip = 'Click to Pause';
@@ -53,13 +53,18 @@ export class StatusBar implements vscode.Disposable {
     } else if (state === 'CHALLENGE') {
       this.item.text = `$(tasklist) Scrimba: Challenge`;
       this.item.tooltip = 'Complete the challenge or skip to continue.';
-      this.item.command = undefined; // No toggle play/pause here
+      this.item.command = 'scrim.returnToLesson';
     }
 
+    if (!['idle', 'ready', 'failed', 'recording'].includes(this.session.recordingPhase)) {
+      this.item.text = `$(sync~spin) Scrimba: ${this.session.recordingPhase}`;
+      this.item.command = 'scrim.startRecording';
+      this.item.tooltip = 'Return to recording setup and progress';
+    }
     if (this.session.isRecording) {
       this.item.text = `$(record) REC ${ScrimSession.formatTime(this.session.recordingElapsedMs)}`;
-      this.item.tooltip = 'Click to Stop Recording';
-      this.item.command = 'scrim.stopRecording';
+      this.item.tooltip = 'Recording is active. Click to return to recording controls.';
+      this.item.command = 'scrim.startRecording';
       this.item.color = new vscode.ThemeColor('errorForeground');
     }
   }

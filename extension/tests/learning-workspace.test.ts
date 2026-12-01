@@ -171,6 +171,18 @@ test('reopening a folder restores playback separately from the fork timestamp', 
   expect(second.view.playVideo).not.toHaveBeenCalled();
 });
 
+test('continuing a saved workspace restores its last position while ordinary opening uses its origin', async () => {
+  const folder = await lesson(); const fork = await snapshot(folder);
+  const first = await makePlayer(); await first.learning.openFork(fork);
+  first.player.restorePosition(1700000023000, ['previous-checkpoint']); await first.learning.persist();
+  const second = await makePlayer(); await second.learning.openFork(fork, false, true);
+  expect(second.session.currentTimeMs).toBe(1700000023000);
+  expect(second.session.activeFork?.timestampMs).toBe(1700000006000);
+  expect(second.player.getHandledChallenges()).toEqual(['previous-checkpoint']);
+  await second.learning.openFork(fork);
+  expect(second.session.currentTimeMs).toBe(1700000006000);
+});
+
 test('switching folders persists each fork, restores video after reload, and preserves edits', async () => {
   const folder = await lesson(); const firstFork = await snapshot(folder);
   const first = await makePlayer(); await first.learning.openFork(firstFork);
@@ -281,6 +293,8 @@ test('challenge checkpoints snap to exact event time and allow editing without m
   await player.showActiveChallenge();
   player.play(); expect(session.playerState).toBe('CHALLENGE');
   await player.completeChallenge();
+  expect(session.playerState).toBe('PAUSED');
+  player.play();
   expect(session.playerState).toBe('PLAYING');
   const data = JSON.parse(await fs.readFile(path.join(session.activeFork!.forkPath, '.scrim-challenge.json'), 'utf8'));
   expect(data.completed).toBe(true);

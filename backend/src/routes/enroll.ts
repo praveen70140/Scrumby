@@ -11,7 +11,7 @@ enrollRouter.post('/:courseId', authMiddleware, async (c) => {
   const user = c.get('user');
 
   const course = await db.course.findUnique({ where: { id: courseId } });
-  if (!course) {
+  if (!course || !course.published) {
     return c.json({ error: 'Course not found' }, 404);
   }
 
@@ -31,7 +31,7 @@ enrollRouter.get('/', authMiddleware, async (c) => {
   const user = c.get('user');
   const enrollments = await db.enrollment.findMany({
     where: { user_id: user.sub },
-    include: { course: { include: { lessons: true } } }
+    include: { course: { include: { lessons: { where: { published: true }, orderBy: { order_index: 'asc' } } } } }
   });
   
   const progressList = await db.progress.findMany({

@@ -48,7 +48,7 @@ export class LearningWorkspace implements vscode.Disposable {
     else vscode.window.showInformationMessage('Open a lesson project folder first.');
   }
 
-  public async openFork(uri: vscode.Uri, separateWindow = false): Promise<void> {
+  public async openFork(uri: vscode.Uri, separateWindow = false, resume = false): Promise<void> {
     if (this.opening) return;
     if (!vscode.workspace.isTrusted) {
       vscode.window.showInformationMessage('Trust this workspace before opening a course environment.');
@@ -67,7 +67,8 @@ export class LearningWorkspace implements vscode.Disposable {
         kind: 'workspace-snapshot', challengeId: meta.challenge_id ?? undefined,
       };
       this.session.activeFork = fork;
-      this.player.restorePosition(fork.timestampMs);
+      const saved = resume ? await fs.readFile(this.sessionFile(uri.fsPath), 'utf8').then(text => JSON.parse(text)).catch(() => undefined) : undefined;
+      this.player.restorePosition(saved?.currentTimeMs ?? fork.timestampMs, saved?.handledChallenges);
       await configureCourseFolder(uri.fsPath, fork.label);
       this.stateFile = this.sessionFile(uri.fsPath);
       this.lastSaved = '';
@@ -182,6 +183,13 @@ export class LearningWorkspace implements vscode.Disposable {
     this.panel.pauseVideo();
     await this.showProjectFile(fork.forkPath);
     await this.player.showActiveChallenge();
+    for (const name of ['.fork-meta.json', '.scrim-workspace.json']) {
+      const file = path.join(fork.forkPath, name);
+      try {
+        const metadata = JSON.parse(await fs.readFile(file, 'utf8'));
+        await fs.writeFile(file, JSON.stringify({ ...metadata, last_opened_at: new Date().toISOString() }, null, 2));
+      } catch (error) { console.warn('[Workspace last opened]', error); }
+    }
     await this.openTerminal();
   }
 
