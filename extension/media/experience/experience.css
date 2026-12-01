@@ -518,3 +518,35 @@ h1 { font-size:32px; font-weight:650; letter-spacing:-1px; }
 .sidebar footer .dev-switch label { font-size:11px; }
 @media (max-width:780px) { body:not(.sidebar) { padding:18px; } .record-layout { grid-template-columns:1fr; } .session-guide { order:2; } h1 { font-size:27px; } .setup-step { gap:12px; } }
 @media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important; transition:none!important; animation:none!important; } }
+.course-card,.lesson-card,.snapshot-card { cursor:pointer; transition:transform .12s ease, border-color .12s ease; }
+.course-card:hover,.course-card:focus-visible,.lesson-card:hover,.lesson-card:focus-visible,.snapshot-card:hover,.snapshot-card:focus-visible { border-color:var(--vscode-focusBorder); transform:translateY(-1px); }
+.section-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.section-heading h2 { margin:0; }
+.lesson-card { padding:12px; gap:10px; border:1px solid var(--line); border-radius:var(--radius); }
+.lesson-card .card-actions { margin:0; flex-wrap:nowrap; }
+.lesson-card .card-actions button { white-space:nowrap; padding:5px 9px; }
+.lesson-details,.course-details { margin-top:0; }
+.lesson-layout { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.lesson-layout > * { min-width:0; min-height:360px; }
+.lesson-status { padding:20px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
+.lesson-stats { padding:20px; border:1px solid var(--line); border-radius:var(--radius); }
+.recording-thumb { width:180px; height:140px; display:grid; place-items:center; margin:8px 0 18px; border-radius:12px; color:#fff; }
+.recording-thumb.green { background:#1b9a65; }
+.recording-thumb.red { background:#c94747; }
+.recording-thumb svg { width:76px; height:76px; fill:currentColor; }
+.stats-list { list-style:none; padding:0; margin:0; display:grid; gap:10px; }
+.stats-list li { display:flex; align-items:center; gap:10px; }
+.stats-list li>span:first-child,.stats-list>li>.icon { width:28px; color:var(--vscode-textLink-foreground); font-size:19px; text-align:center; }
+.stats-list li span:last-child { display:grid; gap:1px; }
+.stats-list strong { font-size:14px; }
+.stats-list small { color:var(--muted); }
+@media (max-width:650px) { .lesson-layout { grid-template-columns:1fr; } .lesson-card .card-actions { width:100%; } }
+
+.snapshot-card { padding:12px; gap:10px; border:1px solid var(--line); border-radius:var(--radius); }
+.snapshot-card details { margin-top:6px; }
+
+.runtime-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+.runtime-card { display:flex; align-items:center; gap:10px; min-height:72px; padding:12px; text-align:left; border:1px solid var(--line); background:var(--surface); color:var(--fg); }
+.runtime-card.selected,.runtime-card:hover { border-color:var(--vscode-focusBorder); background:var(--vscode-list-activeSelectionBackground); }
+.runtime-logo { display:grid; place-items:center; width:34px; height:34px; border-radius:8px; color:#fff; font-size:11px; font-weight:700; font-family:var(--vscode-editor-font-family,monospace); }
+.runtime-node-20 { background:#3c873a; } .runtime-python-312 { background:#3776ab; } .runtime-rust-stable { background:#ce422b; } .runtime-go-122 { background:#00add8; } .runtime-custom { background:#7c5cff; }

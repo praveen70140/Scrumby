@@ -7,6 +7,7 @@ import { StateManager } from '../core/StateManager';
 import { ForkManager } from './ForkManager';
 import { ScrimReader } from '../utils/ScrimReader';
 import { PlayerPanel } from '../ui/PlayerPanel';
+import { ensureSnapshotParentTrust } from '../workspace/WorkspaceTrust';
 
 /**
  * The main Player Engine for Video-Only playback.
@@ -213,7 +214,7 @@ export class Player implements vscode.Disposable {
 
   public async fork(): Promise<void> {
     if (this.forking) return;
-    if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before opening a course environment.');
+    if (!await ensureSnapshotParentTrust()) return;
     if (!this.session.lessonDir) throw new Error('Open a lesson before creating a workspace.');
     this.forking = true;
     try {

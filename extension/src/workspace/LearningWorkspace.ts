@@ -9,6 +9,7 @@ import { Paths } from '../utils/Paths';
 import { WorkspaceManager } from './WorkspaceManager';
 import { configureCourseFolder, hasFile, prepareCourseEnvironment } from './CourseEnvironment';
 import { NixManager } from './NixManager';
+import { ensureSnapshotParentTrust } from './WorkspaceTrust';
 
 interface SavedLesson {
   version: 1;
@@ -25,6 +26,8 @@ export class LearningWorkspace implements vscode.Disposable {
   private writes: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setInterval>;
   private opening = false;
+  private previousDirectory?: string;
+  private readonly previousDirectoryKey = 'scrim.previousDirectory';
   private readonly nix = new NixManager();
 
   constructor(private context: vscode.ExtensionContext, private session: ScrimSession,
@@ -34,6 +37,14 @@ export class LearningWorkspace implements vscode.Disposable {
     context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => {
       void this.restore().catch(e => vscode.window.showErrorMessage(`Could not restore lesson: ${e.message}`));
     }));
+  }
+
+  public async returnToPreviousDirectory(): Promise<void> {
+    const target = this.previousDirectory ?? this.context.globalState.get<string>(this.previousDirectoryKey);
+    if (!target) { await vscode.commands.executeCommand('scrim.home'); return; }
+    this.previousDirectory = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    await this.context.globalState.update(this.previousDirectoryKey, undefined);
+    await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target), { forceNewWindow: false });
   }
 
   public async openTerminal(): Promise<void> {
@@ -50,14 +61,13 @@ export class LearningWorkspace implements vscode.Disposable {
 
   public async openFork(uri: vscode.Uri, separateWindow = false, resume = false): Promise<void> {
     if (this.opening) return;
-    if (!vscode.workspace.isTrusted) {
-      vscode.window.showInformationMessage('Trust this workspace before opening a course environment.');
-      return;
-    }
+    if (!await ensureSnapshotParentTrust()) return;
     this.opening = true;
     try {
       await this.persist();
       if (separateWindow) { await this.openSeparateFork(uri); return; }
+      const currentDirectory = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (currentDirectory && currentDirectory !== uri.fsPath) { this.previousDirectory = currentDirectory; await this.context.globalState.update(this.previousDirectoryKey, currentDirectory); }
       const meta = await this.readMetadata(uri.fsPath);
       const lessonPath = await this.findLesson(meta);
       if (this.session.lessonDir !== lessonPath) await this.player.loadLesson(path.join(lessonPath, 'lesson.scrim'));
@@ -118,6 +128,8 @@ export class LearningWorkspace implements vscode.Disposable {
       label: meta.label || path.basename(uri.fsPath), kind: 'workspace-snapshot', challengeId: meta.challenge_id ?? undefined,
     };
     await configureCourseFolder(uri.fsPath, fork.label);
+    const currentDirectory = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (currentDirectory && currentDirectory !== uri.fsPath) await this.context.globalState.update(this.previousDirectoryKey, currentDirectory);
     const state: SavedLesson = { version: 1, lessonPath, currentTimeMs: fork.timestampMs, activeFork: fork, handledChallenges: [] };
     const filename = this.sessionFile(uri.fsPath);
     // An already-open snapshot must not have its saved progress reset by a new window.

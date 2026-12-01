@@ -104,12 +104,13 @@ export async function activate(context: vscode.ExtensionContext) {
     const target = uri ?? (session.activeFork ? vscode.Uri.file(session.activeFork.forkPath) : undefined);
     if (target) await learning.openFork(target, true); else await experience.show({ page: 'workspaces' });
   });
+  command('scrim.manageSnapshotTrust', () => vscode.commands.executeCommand('workbench.action.manageTrust'));
   command('scrim.openCourseTerminal', () => learning.openTerminal());
   command('scrim.initializeSnapshotGit', () => learning.initializeGit());
   command('scrim.showEnvironment', async () => {
     await vscode.window.showInformationMessage('Course terminals and challenge checks use the project’s locked Nix environment. Your edits are local to the open workspace. Missing Nix or flake.lock prevents tools from running; it does not delete your work.', 'Open course terminal').then(choice => choice ? learning.openTerminal() : undefined);
   });
-  command('scrim.returnToLesson', async () => { if (session.lessonDir) await companion.show(session.lessonDir); else await experience.show({ page: 'learn' }); });
+  command('scrim.returnToLesson', async () => { if (session.activeFork) await learning.returnToPreviousDirectory(); else if (session.lessonDir) await companion.show(session.lessonDir); else await experience.show({ page: 'learn' }); });
   command('scrim.togglePlayPause', () => { if (!session.lessonDir) return experience.show({ page: 'learn' }); if (session.playerState === 'PLAYING') player.pause(); else player.play(); });
   command('scrim.resume', () => { player.play(); });
   command('scrim.fork', async () => { if (session.lessonDir) await player.fork(); else await experience.show({ page: 'learn' }); });

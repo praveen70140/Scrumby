@@ -236,7 +236,7 @@ export class PlayerPanel {
           .workspace-context p,.player-notice p{margin:4px 0 8px;color:var(--vscode-descriptionForeground);font-size:12px}
           body>section button,header button,.workspace-context button,.lesson-outline button{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border:0;border-radius:4px;padding:6px 10px;cursor:pointer;margin:4px 6px 0 0}
           button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--vscode-focusBorder);outline-offset:2px}
-          button:disabled{opacity:.5;cursor:wait}#accessibleSeek{width:100%;accent-color:var(--accent);margin:0;height:16px}.video-container{min-height:200px}.lesson-outline summary{cursor:pointer}.lesson-outline button{display:block;background:transparent;color:var(--vscode-textLink-foreground);text-align:left}.player-notice pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px} [hidden]{display:none!important}
+          button:disabled{opacity:.5;cursor:wait}#accessibleSeek{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}.video-container{min-height:200px}.lesson-outline summary{cursor:pointer}.lesson-outline button{display:block;background:transparent;color:var(--vscode-textLink-foreground);text-align:left}.player-notice pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px} [hidden]{display:none!important}
           @media(max-width:450px){.controls-overlay{padding:8px}.controls-left,.controls-right{gap:5px}.btn svg{width:18px;height:18px}.time-display{font-size:11px}video#webcam{bottom:120px;right:10px}.volume-group{display:none}}
           @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
         </style>
@@ -289,7 +289,7 @@ export class PlayerPanel {
               <div class="controls-right">
                 <button class="btn" onclick="fork()" title="Create your own editable copy of the code at this moment" style="font-size: 13px; font-weight: 500; border: 1px solid rgba(255,255,255,0.3); border-radius: 4px; padding: 2px 8px;">
                   <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; margin-right: 4px;"><path d="M15 4c-1.1 0-2 .9-2 2 0 .53.22 1.01.57 1.34l-3.08 3.08c-.33-.35-.81-.57-1.34-.57s-1.01.22-1.34.57L4.73 7.34C5.08 7.01 5.3 6.53 5.3 6c0-1.1-.9-2-2-2s-2 .9-2 2 .9 2 2 2c.53 0 1.01-.22 1.34-.57l3.08 3.08c-.35.33-.57.81-.57 1.34s.22 1.01.57 1.34l-3.08 3.08C4.33 16.22 3.85 16 3.33 16c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2c0-.53-.22-1.01-.57-1.34l3.08-3.08c.33.35.81.57 1.34.57s1.01-.22 1.34-.57l3.08 3.08c-.35.33-.57.81-.57 1.34 0 1.1.9 2 2 2s2-.9 2-2-.9-2-2-2c-.53 0-1.01.22-1.34.57l-3.08-3.08c.35-.33.57-.81.57-1.34s-.22-1.01-.57-1.34l3.08-3.08c.33.35.81.57 1.34.57 1.1 0 2-.9 2-2s-.9-2-2-2z"/></svg>
-                  Try this code
+                  Take Snapshot
                 </button>
 
                 <select class="speed-select" aria-label="Playback speed" id="speedSelect" onchange="changeSpeed(this.value)" title="Playback Speed">

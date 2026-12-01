@@ -22,6 +22,12 @@
     "onView:scrim.home"
   ],
   "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "Scrimba can display lessons and snapshots in untrusted folders. Course terminals and snapshot tooling require explicit workspace trust."
+    }
+  },
   "scripts": {
     "vscode:prepublish": "npm run package",
     "compile": "tsc -b --force",
@@ -124,6 +130,11 @@
       {
         "command": "scrim.openForkSeparateWindow",
         "title": "Scrim: Open Snapshot in Separate Window"
+      },
+      {
+        "command": "scrim.manageSnapshotTrust",
+        "title": "Scrim: Manage Snapshot Folder Trust",
+        "icon": "$(shield)"
       },
       {
         "command": "scrim.completeChallenge",

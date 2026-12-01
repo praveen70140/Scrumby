@@ -166,7 +166,7 @@ export class ExperiencePanel implements vscode.Disposable {
     }
   }
   private updateLocation(): void {
-    if (this.panel) this.panel.title = `Scrimba · ${({ record: 'Recording studio', course: 'Course', lesson: 'Lesson', workspaces: 'Workspaces', studio: 'Studio' } as Record<string, string>)[this.route.page] || this.route.page.replace(/-/g, ' ')}`;
+    if (this.panel) this.panel.title = `Scrimba · ${({ record: 'Recording studio', course: 'Course', lesson: 'Lesson', workspaces: 'Snapshots', studio: 'Studio' } as Record<string, string>)[this.route.page] || this.route.page.replace(/-/g, ' ')}`;
     this.changeEmitter.fire();
   }
   private course(id: unknown): any {
