@@ -12,8 +12,8 @@ const getJwtSecret = () => {
   return secret;
 };
 
-// Passwordless development access is an explicit server opt-in and never runs in production.
-const developmentAuthEnabled = () => process.env.SCRIM_DEV_AUTH === 'true' && process.env.NODE_ENV !== 'production';
+// Passwordless development access defaults on for now and never runs in production.
+const developmentAuthEnabled = () => (process.env.SCRIM_DEV_AUTH ?? 'true') === 'true' && process.env.NODE_ENV !== 'production';
 authRouter.get('/dev/users', async c => {
   if (!developmentAuthEnabled()) return c.json({ error: 'Not found' }, 404);
   const users = await db.user.findMany({ select: { id: true, email: true, username: true, role: true }, orderBy: { username: 'asc' } });

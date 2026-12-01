@@ -170,11 +170,11 @@ test('database outages are retryable errors instead of invalid sessions', async 
 });
 
 test('development sessions are rejected after the flag is disabled or production is enabled', async () => {
-  for (const options of [{}, { devAuth: 'false' }, { devAuth: 'true', nodeEnv: 'production' }]) {
+  for (const options of [{ devAuth: 'false' }, { nodeEnv: 'production' }, { devAuth: 'true', nodeEnv: 'production' }]) {
     const s = setup({ ...options, developmentSession: true });
     assert.equal((await s.request('GET')).status, 401);
   }
-  const enabled = setup({ developmentSession: true, devAuth: 'true', nodeEnv: 'development' });
+  const enabled = setup({ developmentSession: true, nodeEnv: 'development' });
   assert.equal((await enabled.request('GET')).status, 200);
   assert.equal((await setup({ nodeEnv: 'production' }).request('GET')).status, 200);
 });

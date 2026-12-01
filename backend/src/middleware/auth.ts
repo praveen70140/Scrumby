@@ -28,7 +28,7 @@ export const authMiddleware = async (c: Context, next: Next) => {
   let payload: JwtPayload;
   try {
     payload = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as JwtPayload;
-    if (payload.development && (process.env.SCRIM_DEV_AUTH !== 'true' || process.env.NODE_ENV === 'production')) throw new Error('Development session disabled');
+    if (payload.development && ((process.env.SCRIM_DEV_AUTH ?? 'true') !== 'true' || process.env.NODE_ENV === 'production')) throw new Error('Development session disabled');
     if (typeof payload.sub !== 'string') throw new Error('Invalid subject');
   } catch (e) {
     return c.json({ error: 'Invalid token' }, 401);

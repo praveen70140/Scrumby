@@ -33,7 +33,7 @@ export class ExperiencePanel implements vscode.Disposable {
   private devError = '';
   private switchingAccount = false;
   currentRoute(): ExperienceRoute { return this.route; }
-  private developmentEnabled(): boolean { return vscode.workspace.getConfiguration('scrim').get('developmentAuth') === true; }
+  private developmentEnabled(): boolean { return vscode.workspace.getConfiguration('scrim').get('developmentAuth', true) === true; }
   async developmentAccounts(): Promise<{ enabled: boolean; users: AccountProfile[]; error: string }> {
     if (!this.developmentEnabled()) return { enabled: false, users: [], error: '' };
     return { enabled: true, users: this.devUsers, error: this.devError };

@@ -121,15 +121,15 @@ existing lesson files remain readable. Challenges remain available during captur
 
 ## Passwordless development accounts
 
-Set `SCRIM_DEV_AUTH=true` on your local backend and restart it. Enable
-`"scrim.developmentAuth": true` in VS Code user settings. The editor and sidebar
-then show a **Development · passwordless** dropdown listing existing accounts
+Passwordless development accounts are currently enabled by default on both the
+backend and extension. The editor and sidebar show a **Development · passwordless** dropdown listing existing accounts
 with their role. It works while signed out too. Create teacher and student
 accounts through normal registration if the database is empty.
 
-The backend flag is off by default and ignored when `NODE_ENV=production`.
-Development sessions expire after two hours and are rejected if the flag is
-removed or the backend runs in production. Account switches save viewing history,
+Disable the backend with `SCRIM_DEV_AUTH=false` and hide the dropdown with
+`"scrim.developmentAuth": false` in VS Code user settings. The backend always
+blocks this feature when `NODE_ENV=production`. Development sessions expire after
+two hours and are rejected if the flag is disabled or the backend runs in production. Account switches save viewing history,
 pause playback, close lesson panels, and clear the current session and form drafts.
 Switching is blocked during recording, environment preparation, or another UI
 operation. Use this flag only on a development backend; anyone who can reach an

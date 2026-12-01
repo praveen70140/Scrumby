@@ -113,7 +113,7 @@ test('server failures return retryable messages and missing secrets prevent writ
   assert.equal(missing.users.length, 0);
 });
 
-for (const options of [{}, { devAuth: 'false' }, { devAuth: 'true', nodeEnv: 'production' }]) {
+for (const options of [{ devAuth: 'false' }, { nodeEnv: 'production' }, { devAuth: 'true', nodeEnv: 'production' }]) {
   test(`development auth is hidden when disabled: ${JSON.stringify(options)}`, async () => {
     const s = setup(options);
     assert.equal((await s.router.request('/dev/users')).status, 404);
@@ -122,7 +122,7 @@ for (const options of [{}, { devAuth: 'false' }, { devAuth: 'true', nodeEnv: 'pr
   });
 }
 test('development auth lists safe account fields and issues a marked session for the selected role', async () => {
-  const s = setup({ devAuth: 'true', nodeEnv: 'development' });
+  const s = setup({ nodeEnv: 'development' });
   await s.request('/register', { ...account, role: 'teacher' });
   const response = await s.router.request('/dev/users');
   const users = await response.json();

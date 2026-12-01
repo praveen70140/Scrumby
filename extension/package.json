@@ -234,9 +234,9 @@
         },
         "scrim.developmentAuth": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "scope": "machine",
-          "description": "Enable the passwordless development account switcher. Requires SCRIM_DEV_AUTH=true on a non-production backend."
+          "description": "Show the passwordless development account switcher (currently enabled by default). Disable with this setting; the backend always blocks it in production."
         }
       }
     }
