@@ -28,7 +28,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const api = new ApiClient();
   const auth = new Auth(context.secrets, api);
   context.subscriptions.push(auth);
-  const authReady = auth.init().catch(error => console.error('[Scrimba] Authentication restore failed:', error));
+  const authReady = auth.init().catch(error => console.error('[Scrumby] Authentication restore failed:', error));
   const authPanel = new AuthPanel(api, auth, authReady);
   const accountPanel = new ManageAccountPanel(api, auth, authReady);
   // Authentication stays available even if optional workspace initialization fails.
@@ -73,7 +73,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const command = (id: string, handler: (...args: any[]) => any) => context.subscriptions.push(vscode.commands.registerCommand(id, async (...args: any[]) => {
     try { return await handler(...args); }
-    catch (error: any) { if (interfaceOperations) throw error; await vscode.window.showErrorMessage(error.message ?? String(error), 'Open Scrimba').then(choice => { if (choice) void experience.show(); }); throw error; }
+    catch (error: any) { if (interfaceOperations) throw error; await vscode.window.showErrorMessage(error.message ?? String(error), 'Open Scrumby').then(choice => { if (choice) void experience.show(); }); throw error; }
   }));
   const lessonItem = async (item?: any): Promise<any | undefined> => {
     if (item?.courseId && item?.lessonId) {

@@ -1,7 +1,7 @@
 {
-  "name": "scrimba-fullscreen-smoke",
-  "displayName": "Scrimba Fullscreen Smoke Test",
-  "publisher": "scrimba",
+  "name": "scrumby-fullscreen-smoke",
+  "displayName": "Scrumby Fullscreen Smoke Test",
+  "publisher": "scrumby",
   "version": "0.0.1",
   "engines": {
     "vscode": "^1.146.0"

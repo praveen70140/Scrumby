@@ -1,4 +1,4 @@
-import { ScrimEvent } from '@scrimba-clone/shared';
+import { ScrimEvent } from '@scrumby-clone/shared';
 
 export class StateHydrator {
   /**

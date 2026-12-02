@@ -1,8 +1,8 @@
-# Scrimba extension experience
+# Scrumby extension experience
 
 The activity bar opens one navigation view. Students have Learn, Browse courses,
 and Workspaces. Teachers have Studio, Your courses, and Workspaces. Account and
-settings live in the footer. Detailed work opens in one reusable Scrimba editor;
+settings live in the footer. Detailed work opens in one reusable Scrumby editor;
 the lesson companion opens beside editable project files.
 
 ## Student workflow

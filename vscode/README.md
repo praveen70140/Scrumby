@@ -1,4 +1,4 @@
-# Scrimba editor with video fullscreen
+# Scrumby editor with video fullscreen
 
 This directory carries a small patch series for the desktop editor. The source is
 pinned to VS Code **1.146.0**, commit
@@ -21,13 +21,13 @@ python3 -m unittest discover -s vscode/tests -p 'test_*.py' -v
 `patches/series`. Re-running it accepts exactly the expected patched source. It
 refuses unexpected local changes instead of resetting the source checkout.
 
-## Scrimba application identity
+## Scrumby application identity
 
 Before building, `scripts/brand.py` overlays `product-overrides.json` on upstream
-`product.json`. The editor is named **Scrimba**, its executable and CLI are
-`scrimba`, and its URL scheme is `scrimba://`. Editor settings and extensions use
-`.scrimba-editor` and shared editor storage uses `.scrimba-editor-shared`.
-Those directories are separate from both VS Code and `~/.scrimba` course data.
+`product.json`. The editor is named **Scrumby**, its executable and CLI are
+`scrumby`, and its URL scheme is `scrumby://`. Editor settings and extensions use
+`.scrumby-editor` and shared editor storage uses `.scrumby-editor-shared`.
+Those directories are separate from both VS Code and `~/.scrumby` course data.
 This is distribution configuration, not another VS Code source patch. The source
 checkout is still named `vscode/source` for the existing build tooling.
 
@@ -56,7 +56,7 @@ button.addEventListener('click', async () => {
 ```
 
 The smoke-test extension is an isolated CI fixture. This change does not add a
-fullscreen button to the Scrimba extension itself.
+fullscreen button to the Scrumby extension itself.
 
 ## OSS packaging compatibility
 
@@ -73,7 +73,7 @@ artifacts without hiding broken Copilot packages.
 `.github/workflows/vscode-fullscreen.yml` runs on pushes to `main` that change
 `vscode/**` or the workflow itself. Pull requests run the lightweight patch checks.
 A manual workflow dispatch on `main` can also build and release the pinned version.
-Changes elsewhere in Scrimba do not trigger a VS Code rebuild.
+Changes elsewhere in Scrumby do not trigger a VS Code rebuild.
 
 The workflow:
 
@@ -90,8 +90,8 @@ The workflow:
    verification diagnostics, and `SHA256SUMS`. The JSON is also embedded as
    `fullscreen-build.json` in the app.
 
-Release tags contain the pinned VS Code version and the **full Scrimba commit
-SHA**. Release notes record both the Scrimba commit and upstream VS Code commit,
+Release tags contain the pinned VS Code version and the **full Scrumby commit
+SHA**. Release notes record both the Scrumby commit and upstream VS Code commit,
 plus the Actions run URL. Re-running a build for the same commit updates that
 commit's release assets. A successful build is published even if fullscreen verification fails or times
 out. Such releases have **verification failed** in the title and a warning in the
@@ -103,7 +103,7 @@ still prevent publication. The workflow uses the repository's normal `GITHUB_TOK
 needs no custom release secret. Only the release job has `contents: write`.
 
 The initial target is **Linux x64**, delivered as both `.AppImage` and `.tar.gz`. Make the AppImage executable and run it directly; if FUSE is unavailable, use `--appimage-extract-and-run`. Extract the tarball and run
-`Scrimba-linux-x64/bin/scrimba`. The archive is named `scrimba-fullscreen-...tar.gz`;
+`Scrumby-linux-x64/bin/scrumby`. The archive is named `scrumby-fullscreen-...tar.gz`;
 upstream's internal staging folder remains `VSCode-linux-x64`. Its separate editor
 identity and data directories let it coexist with VS Code.
 Windows, macOS, ARM, native installer packages, Microsoft signing, remote-server
@@ -111,7 +111,7 @@ artifacts, and Microsoft distribution mixins are outside this initial pipeline.
 
 ## AppImage launch lifetime
 
-The AppImage launcher sets `SCRIMBA_APPIMAGE=1`. A small CLI patch keeps the
+The AppImage launcher sets `SCRUMBY_APPIMAGE=1`. A small CLI patch keeps the
 launcher attached until its editor process exits, including when `--verbose` is
 absent. Otherwise the normal CLI returns immediately, the AppImage runtime
 unmounts its files, and the detached editor can crash with `SIGBUS` while loading

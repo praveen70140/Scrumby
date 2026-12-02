@@ -175,10 +175,10 @@ test('logging out during a pending update closes management and cannot restore t
   assert.equal(s.token, undefined);
 });
 
-test('Scrimba uses one navigation view and exposes account management from its footer', () => {
+test('Scrumby uses one navigation view and exposes account management from its footer', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
   const views = manifest.contributes.views['scrim-sidebar'];
-  assert.deepEqual(views, [{ id: 'scrim.home', name: 'Scrimba', type: 'webview' }]);
+  assert.deepEqual(views, [{ id: 'scrim.home', name: 'Scrumby', type: 'webview' }]);
   const sidebar = fs.readFileSync(path.join(__dirname, 'media/experience/sidebar.js'), 'utf8');
   assert.match(sidebar, /Account & settings/);
 });

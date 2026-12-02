@@ -1,10 +1,10 @@
-# Scrimba Clone
+# Scrumby Clone
 
-This repository contains a clone of the Scrimba learning platform, featuring a VS Code extension and a backend service to create, record, and play interactive coding lessons.
+This repository contains a clone of the Scrumby learning platform, featuring a VS Code extension and a backend service to create, record, and play interactive coding lessons.
 
 ## Extension workspace
 
-Scrimba now has one navigation sidebar and a reusable workspace for learning and
+Scrumby now has one navigation sidebar and a reusable workspace for learning and
 teaching. Students can browse courses, resume viewing, and manage editable lesson
 workspaces. Teachers can create courses, prepare capture, review takes, and publish
 verified recording revisions.
@@ -85,7 +85,7 @@ To test and develop the VS Code extension:
    ```
 2. Open the project root or the `extension/` folder in VS Code.
 3. Press `F5` to open the "Run and Debug" panel. This will compile the TypeScript code and launch a new VS Code window (the **Extension Development Host**) with the extension loaded.
-4. In the Extension Development Host window, you can run commands from the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) by searching for `Scrim:`. You should also see the Scrimba icon in the Activity Bar.
+4. In the Extension Development Host window, you can run commands from the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) by searching for `Scrim:`. You should also see the Scrumby icon in the Activity Bar.
 
 *(Tip: To automatically recompile the extension when you make changes, you can run `bun run tsc -w` inside the `extension` folder).*
 
@@ -115,14 +115,14 @@ For the first version, Linux is the supported host. The snapshot code uses porta
 
 ## Learning workspaces and recovery
 
-Teachers open their lesson's `starter` folder directly; students open their timestamp snapshot folder directly in the same window. The Explorer contains a single project root. There is no generated multi-root workspace or visible session folder. Switching folders can reload the extension host; activation restores the video paused beside the editable files. Session files live outside the project in `~/.scrimba/sessions/`, keyed by the full snapshot path. Student edits are preserved. Selecting a snapshot seeks to its creation time; reopening its folder restores its last playback position and handled challenges. Playback is saved once per second, so an abrupt crash can lose up to a second of progress. Older managed lesson workspaces migrate to their active snapshot folder on activation, preserving saved progress and leaving their files intact. Internal Scrimba metadata and the generated terminal launcher are hidden in the Explorer; Nix environment files remain visible.
+Teachers open their lesson's `starter` folder directly; students open their timestamp snapshot folder directly in the same window. The Explorer contains a single project root. There is no generated multi-root workspace or visible session folder. Switching folders can reload the extension host; activation restores the video paused beside the editable files. Session files live outside the project in `~/.scrumby/sessions/`, keyed by the full snapshot path. Student edits are preserved. Selecting a snapshot seeks to its creation time; reopening its folder restores its last playback position and handled challenges. Playback is saved once per second, so an abrupt crash can lose up to a second of progress. Older managed lesson workspaces migrate to their active snapshot folder on activation, preserving saved progress and leaving their files intact. Internal Scrumby metadata and the generated terminal launcher are hidden in the Explorer; Nix environment files remain visible.
 
 Create or click a lesson in My Courses to open its teacher folder. Starting a recording from another folder first opens the correct teacher folder; the recording setup screen reopens after that transition. The course terminal command also works in the opened teacher folder.
 The video stays paused at challenge checkpoints. The panel below it offers hints, checks, completion, and teacher-permitted skipping without blocking editing with modal dialogs. Checks use the active snapshot’s Nix environment and never fall back to host tools. **Scrim: Open Snapshot in Separate Window** opens the actual snapshot folder in another window. Saved progress belongs to the snapshot folder; windows on the same snapshot share its saved session. Workspace trust is required before course terminals or challenge commands execute.
 
 Before recording, the teacher’s starter flake is locked with Nix and its development shell is launched to verify that the requested packages are usable. Its `flake.lock` is captured with the initial files and reconstructed with later edits at the selected timestamp. Student launches refuse lockfile updates. The Go 1.22 template uses `nixos-24.05`, which supplies that toolchain, rather than a moving unstable branch. Repairing an existing teacher folder does not rewrite its saved recordings; record the lesson again to include the repaired environment in future snapshots. Older lessons without a lockfile remain editable and playable, but their Nix terminals and checks require the teacher to prepare and record a locked environment. The extension reports missing Nix, unavailable Nix store/daemon, and missing environment files. Downloads and builds appear in the integrated terminal.
 
-During F5 development, use the default same-window fork flow to remain in the Extension Development Host. For normal use, install the extension in the editor/profile students use; a workspace recommendation does not install it automatically. The separate Scrimba editor has its own extension directory. No VS Code source rebuild is required for these workspace changes.
+During F5 development, use the default same-window fork flow to remain in the Extension Development Host. For normal use, install the extension in the editor/profile students use; a workspace recommendation does not install it automatically. The separate Scrumby editor has its own extension directory. No VS Code source rebuild is required for these workspace changes.
 
 Run the extension regression checks with `bun run --cwd extension test`, then build with `bun run build:extension`. For a manual check, play a lesson, fork at a known timestamp, verify the video is paused beside the snapshot, open a second terminal with **+**, switch snapshots, and reopen the snapshot folder to verify saved playback and edits. Linux is the primary supported host; native Windows requires a WSL extension host with Nix installed there.
 
@@ -144,7 +144,7 @@ credentials and the published database port come from Compose; `backend/.env`
 must also point to that database and use the configured RustFS credentials.
 
 The extension reset deletes extension/shared build outputs, `.vscode-test`, and
-all of `~/.scrimba` (local courses, recordings, downloads, and workspace snapshots).
+all of `~/.scrumby` (local courses, recordings, downloads, and workspace snapshots).
 It rebuilds and bundles the extension. Press F5 afterward to start a fresh host;
 the extension erases its saved login token on that first activation. If SecretStorage
 is unavailable, the marker remains so clearing the token can be retried.

@@ -1,5 +1,5 @@
 {
-  "name": "@scrimba-clone/shared",
+  "name": "@scrumby-clone/shared",
   "version": "1.0.0",
   "main": "src/index.ts",
   "type": "module",

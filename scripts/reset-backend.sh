@@ -64,7 +64,7 @@ for (let attempt = 0; attempt < 60; attempt++) {
 }
 if (!ready) throw new Error("RustFS did not become ready; check S3 credentials in backend/.env");
 await initS3();
-await s3Client.send(new HeadBucketCommand({Bucket: process.env.S3_BUCKET || "scrimba"}));
+await s3Client.send(new HeadBucketCommand({Bucket: process.env.S3_BUCKET || "scrumby"}));
 ')
 rm -rf -- "$reset_cache"
 trap - EXIT

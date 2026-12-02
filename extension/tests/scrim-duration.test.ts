@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { LessonScrimSchema } from '@scrimba-clone/shared';
+import { LessonScrimSchema } from '@scrumby-clone/shared';
 import { ScrimReader } from '../src/utils/ScrimReader';
 import { ScrimWriter } from '../src/recorder/ScrimWriter';
 

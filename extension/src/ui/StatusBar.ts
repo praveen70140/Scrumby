@@ -35,21 +35,21 @@ export class StatusBar implements vscode.Disposable {
 
     if (this.session.activeFork && !this.session.isRecording) {
       const snapshot = this.session.activeFork;
-      this.item.text = '$(git-branch) Scrimba: Snapshot';
+      this.item.text = '$(git-branch) Scrumby: Snapshot';
       this.item.tooltip = `${this.session.lessonMeta.courseId} · ${this.session.lessonMeta.title}\n${snapshot.label}\nClick to return to the previous directory.`;
       this.item.command = 'scrim.returnToLesson';
       return;
     }
 
-    this.item.text = '$(book) Scrimba';
-    this.item.tooltip = 'Open Scrimba';
+    this.item.text = '$(book) Scrumby';
+    this.item.tooltip = 'Open Scrumby';
     if (!['idle', 'ready', 'failed', 'recording'].includes(this.session.recordingPhase)) {
-      this.item.text = `$(sync~spin) Scrimba: ${this.session.recordingPhase}`;
+      this.item.text = `$(sync~spin) Scrumby: ${this.session.recordingPhase}`;
       this.item.command = 'scrim.startRecording';
       this.item.tooltip = 'Return to recording setup and progress';
     }
     if (this.session.isRecording) {
-      this.item.text = '$(record) Scrimba: Recording';
+      this.item.text = '$(record) Scrumby: Recording';
       this.item.tooltip = 'Open recording controls.';
       this.item.command = 'scrim.startRecording';
       this.item.color = new vscode.ThemeColor('errorForeground');

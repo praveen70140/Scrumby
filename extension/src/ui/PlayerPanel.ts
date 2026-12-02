@@ -57,7 +57,7 @@ export class PlayerPanel {
     }
 
     this.panel = vscode.window.createWebviewPanel(
-      'scrimbaPlayer',
+      'scrumbyPlayer',
       this.session.lessonMeta.title || 'Lesson',
       vscode.ViewColumn.Two,
       {

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ReleasePackaging(unittest.TestCase):
     def package_fixture(self, status):
-        temporary = tempfile.TemporaryDirectory(prefix='scrimba-package-test-')
+        temporary = tempfile.TemporaryDirectory(prefix='scrumby-package-test-')
         self.addCleanup(temporary.cleanup)
         project = Path(temporary.name)
         target = project / 'vscode'
@@ -25,7 +25,7 @@ class ReleasePackaging(unittest.TestCase):
             shutil.copyfile(ROOT / name, target / name)
         build = target / 'VSCode-linux-x64'
         build.mkdir()
-        (build / 'scrimba').write_text('fixture, not an editor binary\n')
+        (build / 'scrumby').write_text('fixture, not an editor binary\n')
         diagnostics = target / 'verification'
         diagnostics.mkdir()
         (diagnostics / 'verification.log').write_text(f'fixture: {status}\n')
@@ -49,16 +49,16 @@ class ReleasePackaging(unittest.TestCase):
         self.assertEqual(manifest['patch_commit'], commit)
         self.assertEqual(manifest['upstream'], json.loads((ROOT / 'upstream.json').read_text()))
         self.assertEqual(manifest['verification'], {'status': 'success', 'warning': None})
-        self.assertEqual(manifest['product']['applicationName'], 'scrimba')
+        self.assertEqual(manifest['product']['applicationName'], 'scrumby')
         for line in (output / 'SHA256SUMS').read_text().splitlines():
             digest, name = line.split('  ')
             self.assertEqual(hashlib.sha256((output / name).read_bytes()).hexdigest(), digest)
         app_archive = next(p for p in output.glob('*.tar.gz') if not p.name.endswith('-verification.tar.gz'))
         with tarfile.open(app_archive) as archive:
-            embedded = archive.extractfile('Scrimba-linux-x64/fullscreen-build.json').read()
+            embedded = archive.extractfile('Scrumby-linux-x64/fullscreen-build.json').read()
             self.assertEqual(json.loads(embedded), manifest)
-            self.assertIn('Scrimba-linux-x64/scrimba', archive.getnames())
-            self.assertNotIn('Scrimba-linux-x64/VERIFICATION_FAILED.txt', archive.getnames())
+            self.assertIn('Scrumby-linux-x64/scrumby', archive.getnames())
+            self.assertNotIn('Scrumby-linux-x64/VERIFICATION_FAILED.txt', archive.getnames())
         with tarfile.open(next(output.glob('*-verification.tar.gz'))) as archive:
             self.assertIn('verification/verification.log', archive.getnames())
         self.assertFalse((output / 'VERIFICATION_FAILED.txt').exists())
@@ -66,7 +66,7 @@ class ReleasePackaging(unittest.TestCase):
         self.assertIn(commit, notes)
         self.assertIn(manifest['upstream']['commit'], notes)
         self.assertIn('actions/runs/123', notes)
-        self.assertIn('Scrimba-linux-x64/bin/scrimba', notes)
+        self.assertIn('Scrumby-linux-x64/bin/scrumby', notes)
 
     def test_failed_verification_still_packages_with_warning(self):
         for status in ['failure', 'cancelled', 'skipped', None]:
@@ -79,8 +79,8 @@ class ReleasePackaging(unittest.TestCase):
                 self.assertTrue((output / 'VERIFICATION_FAILED.txt').exists())
                 app_archive = next(p for p in output.glob('*.tar.gz') if not p.name.endswith('-verification.tar.gz'))
                 with tarfile.open(app_archive) as archive:
-                    self.assertIn('Scrimba-linux-x64/VERIFICATION_FAILED.txt', archive.getnames())
-                    self.assertIn('Scrimba-linux-x64/scrimba', archive.getnames())
+                    self.assertIn('Scrumby-linux-x64/VERIFICATION_FAILED.txt', archive.getnames())
+                    self.assertIn('Scrumby-linux-x64/scrumby', archive.getnames())
                 notes = (target / 'release-notes.md').read_text()
                 self.assertIn('WARNING', notes)
                 self.assertNotIn('Passed:', notes)
@@ -89,17 +89,17 @@ class ReleasePackaging(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('brand', ROOT / 'scripts/brand.py')
         brand = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(brand)
-        with tempfile.TemporaryDirectory(prefix='scrimba-brand-test-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='scrumby-brand-test-') as temporary:
             source = Path(temporary)
             original = json.loads((ROOT / 'source/product.json').read_text())
             (source / 'product.json').write_text(json.dumps(original))
             brand.apply_branding(source)
             configured = json.loads((source / 'product.json').read_text())
-            self.assertEqual(configured['nameLong'], 'Scrimba')
-            self.assertEqual(configured['applicationName'], 'scrimba')
-            self.assertEqual(configured['dataFolderName'], '.scrimba-editor')
-            self.assertEqual(configured['sharedDataFolderName'], '.scrimba-editor-shared')
-            self.assertEqual(configured['urlProtocol'], 'scrimba')
+            self.assertEqual(configured['nameLong'], 'Scrumby')
+            self.assertEqual(configured['applicationName'], 'scrumby')
+            self.assertEqual(configured['dataFolderName'], '.scrumby-editor')
+            self.assertEqual(configured['sharedDataFolderName'], '.scrumby-editor-shared')
+            self.assertEqual(configured['urlProtocol'], 'scrumby')
             self.assertEqual(configured['builtInExtensions'], original['builtInExtensions'])
             self.assertEqual(configured['electronArtifactFeed'], original['electronArtifactFeed'])
             before = (source / 'product.json').read_bytes()

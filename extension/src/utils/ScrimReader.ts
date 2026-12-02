@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import * as zlib from 'zlib';
 import { promisify } from 'util';
-import { LessonScrimSchema, LessonScrim } from '@scrimba-clone/shared';
+import { LessonScrimSchema, LessonScrim } from '@scrumby-clone/shared';
 
 const gunzip = promisify(zlib.gunzip);
 

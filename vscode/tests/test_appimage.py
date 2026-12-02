@@ -15,26 +15,26 @@ spec.loader.exec_module(appimage)
 
 class AppImageLayout(unittest.TestCase):
     def test_launcher_forwards_arguments_with_spaces(self):
-        with tempfile.TemporaryDirectory(prefix='scrimba-appimage-test-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='scrumby-appimage-test-') as temporary:
             root = Path(temporary)
             build = root / 'build'
             (build / 'bin').mkdir(parents=True)
-            launcher = build / 'bin/scrimba'
-            launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$SCRIMBA_APPIMAGE" "$@"\n')
+            launcher = build / 'bin/scrumby'
+            launcher.write_text('#!/bin/sh\nprintf "%s\\n" "$SCRUMBY_APPIMAGE" "$@"\n')
             launcher.chmod(0o755)
-            (build / 'scrimba').symlink_to('bin/scrimba')
+            (build / 'scrumby').symlink_to('bin/scrumby')
             icon = root / 'icon.png'
             icon.write_bytes(b'fixture icon')
-            directory = root / 'Scrimba with spaces.AppDir'
+            directory = root / 'Scrumby with spaces.AppDir'
             appimage.make_appdir(build, directory, icon)
             env = dict(os.environ, APPDIR=str(directory))
-            env.pop('SCRIMBA_APPIMAGE', None)
+            env.pop('SCRUMBY_APPIMAGE', None)
             result = subprocess.check_output([str(directory / 'AppRun'), '--new-window', 'folder with spaces'], text=True, env=env)
             self.assertEqual(result.splitlines(), ['1', '--new-window', 'folder with spaces'])
-            self.assertTrue((directory / 'usr/lib/scrimba/scrimba').is_symlink())
-            self.assertEqual((directory / '.DirIcon').resolve(), directory / 'scrimba.png')
-            desktop = (directory / 'scrimba.desktop').read_text()
-            self.assertIn('Name=Scrimba', desktop)
+            self.assertTrue((directory / 'usr/lib/scrumby/scrumby').is_symlink())
+            self.assertEqual((directory / '.DirIcon').resolve(), directory / 'scrumby.png')
+            desktop = (directory / 'scrumby.desktop').read_text()
+            self.assertIn('Name=Scrumby', desktop)
             self.assertIn('Exec=AppRun %F', desktop)
 
     def test_tooling_is_pinned_to_versions_and_full_checksums(self):

@@ -12,7 +12,7 @@ async function main() {
   const { _electron } = requireUpstream('playwright');
   const diagnostics = path.join(root, 'verification');
   await fs.mkdir(diagnostics, { recursive: true });
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'scrimba-fullscreen-'));
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'scrumby-fullscreen-'));
   const userData = path.join(temp, 'user');
   const workspace = path.join(temp, 'workspace');
   await fs.mkdir(path.join(userData, 'User'), { recursive: true });
@@ -29,10 +29,10 @@ async function main() {
   const log = [];
   let failure;
   try {
-    const env = { ...process.env, SCRIMBA_SMOKE_DIAGNOSTICS: diagnostics };
+    const env = { ...process.env, SCRUMBY_SMOKE_DIAGNOSTICS: diagnostics };
     delete env.ELECTRON_RUN_AS_NODE;
     app = await _electron.launch({
-      executablePath: path.join(root, 'VSCode-linux-x64', 'scrimba'),
+      executablePath: path.join(root, 'VSCode-linux-x64', 'scrumby'),
       args: [
         '--no-sandbox', '--disable-gpu', '--disable-workspace-trust',
         '--new-window', '--skip-welcome', '--skip-release-notes', '--log=info',

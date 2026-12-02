@@ -111,7 +111,7 @@ test('switching form modes reuses the panel', async () => {
   const s = setup(); s.auth.show('signup');
   await s.panels[0].receive({ type: 'switch' });
   assert.equal(s.panels.length, 1);
-  assert.equal(s.panels[0].title, 'Scrimba: Login');
+  assert.equal(s.panels[0].title, 'Scrumby: Login');
 });
 
 test('closing and reopening while submitting gives a recoverable pending message', async () => {

@@ -11,7 +11,7 @@ const s3Client = new S3Client({
   forcePathStyle: true, // Needed for RustFS and other local S3-compatible services
 });
 
-const bucketName = process.env.S3_BUCKET || 'scrimba';
+const bucketName = process.env.S3_BUCKET || 'scrumby';
 
 export async function getPresignedPutUrl(key: string, contentType: string, expiresIn = 3600, immutable = false): Promise<string> {
   const command = new PutObjectCommand({

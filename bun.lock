@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "scrimba-clone",
+      "name": "scrumby-clone",
       "dependencies": {
         "ccusage": "^20.0.20",
       },
@@ -19,7 +19,7 @@
         "@aws-sdk/client-s3": "^3.1119.0",
         "@aws-sdk/s3-request-presigner": "^3.1119.0",
         "@prisma/client": "^5.10.2",
-        "@scrimba-clone/shared": "workspace:*",
+        "@scrumby-clone/shared": "workspace:*",
         "bcryptjs": "^3.0.3",
         "hono": "^4.13.4",
         "jsonwebtoken": "^9.0.3",
@@ -33,10 +33,10 @@
       },
     },
     "extension": {
-      "name": "scrimba-clone",
+      "name": "scrumby-clone",
       "version": "1.0.0",
       "dependencies": {
-        "@scrimba-clone/shared": "workspace:*",
+        "@scrumby-clone/shared": "workspace:*",
         "jsonc-parser": "^3.3.1",
         "node-pty": "^1.1.0",
       },
@@ -48,7 +48,7 @@
       },
     },
     "packages/shared": {
-      "name": "@scrimba-clone/shared",
+      "name": "@scrumby-clone/shared",
       "version": "1.0.0",
       "dependencies": {
         "zod": "^3.23.8",
@@ -180,7 +180,7 @@
 
     "@prisma/get-platform": ["@prisma/get-platform@5.22.0", "", { "dependencies": { "@prisma/debug": "5.22.0" } }, "sha512-pHhpQdr1UPFpt+zFfnPazhulaZYCUqeIcPpJViYoq9R+D/yw4fjE+CtnsnKzPYm0ddUbeXUzjGVGIRVgPDCk4Q=="],
 
-    "@scrimba-clone/shared": ["@scrimba-clone/shared@workspace:packages/shared"],
+    "@scrumby-clone/shared": ["@scrumby-clone/shared@workspace:packages/shared"],
 
     "@smithy/core": ["@smithy/core@3.33.3", "", { "dependencies": { "@smithy/types": "^4.17.2", "tslib": "^2.6.2" } }, "sha512-CsOeKq/9kA3y6VJHt+/+VTCtBaxJ4OTFpgrjIUhPpDIKxBci1k2bJaQASF2h/ELWrulGp+t97DZ0mevfAD8idg=="],
 
@@ -366,7 +366,7 @@
 
     "safer-buffer": ["safer-buffer@2.1.2", "", {}, "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg=="],
 
-    "scrimba-clone": ["scrimba-clone@workspace:extension"],
+    "scrumby-clone": ["scrumby-clone@workspace:extension"],
 
     "semver": ["semver@7.8.5", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="],
 

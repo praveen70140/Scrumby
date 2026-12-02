@@ -27,7 +27,7 @@ export class ManageAccountPanel implements vscode.Disposable {
       return;
     }
     if (this.panel) { this.panel.reveal(vscode.ViewColumn.One); return; }
-    const panel = vscode.window.createWebviewPanel('scrim.manageAccount', 'Scrimba: Manage Account', vscode.ViewColumn.One, {
+    const panel = vscode.window.createWebviewPanel('scrim.manageAccount', 'Scrumby: Manage Account', vscode.ViewColumn.One, {
       enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true,
     });
     this.panel = panel;
@@ -94,7 +94,7 @@ export class ManageAccountPanel implements vscode.Disposable {
         if (!result?.success) throw new Error('The server did not confirm account deletion. Please try again.');
         if (token === await this.auth.getToken()) await this.auth.clearToken();
         if (this.panel === panel) panel.dispose();
-        void vscode.window.showInformationMessage('Your Scrimba account has been deleted.');
+        void vscode.window.showInformationMessage('Your Scrumby account has been deleted.');
       } else {
         const result = await this.api.updateAccount(action === 'profile' ? { username, email, currentPassword } : { newPassword, currentPassword });
         if (!result?.token || !result.user) throw new Error('The server did not return your updated account. Please try again.');

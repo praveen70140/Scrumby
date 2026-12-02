@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Scrimba's distribution configuration before the upstream build."""
+"""Apply Scrumby's distribution configuration before the upstream build."""
 import json
 from pathlib import Path
 

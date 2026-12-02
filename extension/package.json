@@ -1,9 +1,9 @@
 {
-  "name": "scrimba-clone",
-  "displayName": "Scrimba Clone",
+  "name": "scrumby-clone",
+  "displayName": "Scrumby Clone",
   "description": "Interactive coding lessons in VS Code",
   "version": "1.0.0",
-  "publisher": "scrimba",
+  "publisher": "scrumby",
   "icon": "media/scrim-icon.svg",
   "categories": [
     "Education",
@@ -25,7 +25,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true,
-      "description": "Scrimba can display lessons and snapshots in untrusted folders. Course terminals and snapshot tooling require explicit workspace trust."
+      "description": "Scrumby can display lessons and snapshots in untrusted folders. Course terminals and snapshot tooling require explicit workspace trust."
     }
   },
   "scripts": {
@@ -230,7 +230,7 @@
       "scrim-sidebar": [
         {
           "id": "scrim.home",
-          "name": "Scrimba",
+          "name": "Scrumby",
           "type": "webview"
         }
       ]
@@ -253,7 +253,7 @@
     }
   },
   "dependencies": {
-    "@scrimba-clone/shared": "workspace:*",
+    "@scrumby-clone/shared": "workspace:*",
     "jsonc-parser": "^3.3.1",
     "node-pty": "^1.1.0"
   },

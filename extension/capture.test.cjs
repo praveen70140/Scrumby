@@ -137,7 +137,7 @@ test('pending camera permission cannot reactivate devices after stopping', async
   assert.equal(b.elements.get('videoToggle').checked, false); assert.equal(b.elements.get('audioToggle').checked, false);
 });
 test('server finalizes uploaded streams into valid lesson media and removes stale assets', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scrimba-capture-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scrumby-capture-'));
   let capture;
   try {
     execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x48:r=10:d=0.5', '-c:v', 'libvpx', path.join(dir, 'fixture.webm')]);

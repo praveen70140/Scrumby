@@ -13,7 +13,7 @@ const code = source.slice(start, end).replaceAll('data: Buffer', 'data');
 async function exercise(args, appimage, expected) {
   const callbacks = [];
   vm.runInNewContext(code, {
-    args, env: { SCRIMBA_APPIMAGE: appimage }, processCallbacks: callbacks, console,
+    args, env: { SCRUMBY_APPIMAGE: appimage }, processCallbacks: callbacks, console,
     Event: {
       fromNodeEventEmitter: (emitter, name) => ({ emitter, name }),
       toPromise: ({ emitter, name }) => new Promise(resolve => emitter.once(name, resolve)),

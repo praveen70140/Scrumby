@@ -1,18 +1,18 @@
 services:
   db:
     image: postgres:15-alpine
-    container_name: scrimba_db
+    container_name: scrumby_db
     env_file:
       - .env.docker
     ports:
       - "127.0.0.1:5434:5432"
     volumes:
-      - scrimba_pgdata:/var/lib/postgresql/data
+      - scrumby_pgdata:/var/lib/postgresql/data
     restart: unless-stopped
 
   rustfs:
     image: rustfs/rustfs:latest
-    container_name: scrimba_rustfs
+    container_name: scrumby_rustfs
     env_file:
       - .env.docker
     environment:
@@ -23,9 +23,9 @@ services:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
     volumes:
-      - scrimba_rustfsdata:/data
+      - scrumby_rustfsdata:/data
     restart: unless-stopped
 
 volumes:
-  scrimba_pgdata:
-  scrimba_rustfsdata:
+  scrumby_pgdata:
+  scrumby_rustfsdata:

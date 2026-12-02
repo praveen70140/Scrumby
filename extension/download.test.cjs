@@ -24,7 +24,7 @@ function load(root) {
   return source(path.join(__dirname, 'src/player/Downloader.ts')).Downloader;
 }
 async function fixture(callback) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scrimba-download-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scrumby-download-'));
   const lesson = { version: 2, meta: { id: 'lesson', title: 'Buttons', duration_ms: 60000 }, workspace: { files: {} }, media: { screen: { file: 'screen.mp4', duration_ms: 60000 } }, events: [] };
   let screenFailure = false, screenCalls = 0, disconnected = false;
   const server = http.createServer((req, res) => {

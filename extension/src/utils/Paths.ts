@@ -3,7 +3,7 @@ import * as os from 'os';
 
 export class Paths {
   static getBaseDir(): string {
-    return path.join(os.homedir(), '.scrimba');
+    return path.join(os.homedir(), '.scrumby');
   }
 
   static getCoursesDir(): string {

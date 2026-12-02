@@ -4,7 +4,7 @@ import { existsSync, unlinkSync } from 'fs';
 import * as path from 'path';
 import { Paths } from '../utils/Paths';
 
-const TOKEN_KEY = 'scrimba_clone_jwt';
+const TOKEN_KEY = 'scrumby_clone_jwt';
 
 export class Auth {
   private readonly changeEmitter = new vscode.EventEmitter<void>();
@@ -96,7 +96,7 @@ export class Auth {
     await vscode.commands.executeCommand('setContext', 'scrim.userRole', session?.role);
     if (session) {
       this.expiryTimer = setTimeout(() => {
-        void this.init().catch(error => console.error('[Scrimba] Failed to refresh session:', error));
+        void this.init().catch(error => console.error('[Scrumby] Failed to refresh session:', error));
       }, Math.min(Math.max(session.exp * 1000 - Date.now(), 1), 2 ** 31 - 1));
     }
     this.changeEmitter.fire();

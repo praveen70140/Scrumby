@@ -1,4 +1,4 @@
-name: Build fullscreen Scrimba
+name: Build fullscreen Scrumby
 
 on:
   push:
@@ -95,7 +95,7 @@ jobs:
           VERIFICATION_STATUS: ${{ steps.verification.outcome }}
         run: |
           if [[ "$VERIFICATION_STATUS" != success ]]; then
-            echo '::warning::Fullscreen verification failed. Publishing the built Scrimba binaries for manual testing with diagnostics attached.'
+            echo '::warning::Fullscreen verification failed. Publishing the built Scrumby binaries for manual testing with diagnostics attached.'
           fi
           echo "Fullscreen verification: $VERIFICATION_STATUS" >> "$GITHUB_STEP_SUMMARY"
       - name: Archive and write commit provenance
@@ -105,7 +105,7 @@ jobs:
         run: python3 vscode/scripts/package.py
       - uses: actions/upload-artifact@v4
         with:
-          name: scrimba-fullscreen-linux-x64
+          name: scrumby-fullscreen-linux-x64
           path: |
             vscode/artifacts/*
             vscode/release-notes.md
@@ -123,7 +123,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: scrimba-fullscreen-linux-x64
+          name: scrumby-fullscreen-linux-x64
           path: release
       - name: Publish archive, checksums, and source commit hashes
         env:
@@ -132,8 +132,8 @@ jobs:
           VSCODE_VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -Eeuo pipefail
-          tag="scrimba-fullscreen-${VSCODE_VERSION}-${GITHUB_SHA}"
-          title="Scrimba ${VSCODE_VERSION} fullscreen (${GITHUB_SHA:0:12})"
+          tag="scrumby-fullscreen-${VSCODE_VERSION}-${GITHUB_SHA}"
+          title="Scrumby ${VSCODE_VERSION} fullscreen (${GITHUB_SHA:0:12})"
           if [[ -f release/artifacts/VERIFICATION_FAILED.txt ]]; then
             title="$title — verification failed"
           fi

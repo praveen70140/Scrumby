@@ -14,7 +14,7 @@ initS3();
 app.use('*', cors());
 
 app.get('/', (c) => {
-  return c.text('Scrimba Clone Backend API');
+  return c.text('Scrumby Clone Backend API');
 });
 
 app.get('/health', async (c) => {

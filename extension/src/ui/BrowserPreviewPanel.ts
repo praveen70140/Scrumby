@@ -12,7 +12,7 @@ export class BrowserPreviewPanel implements vscode.Disposable {
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Use an HTTP or HTTPS preview URL without credentials.');
     this.url = parsed.href;
     if (!this.panel) {
-      this.panel = vscode.window.createWebviewPanel('scrimbaBrowser', 'App preview', vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+      this.panel = vscode.window.createWebviewPanel('scrumbyBrowser', 'App preview', vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
       this.panel.webview.onDidReceiveMessage(async message => {
         if (message?.type === 'external') await vscode.env.openExternal(vscode.Uri.parse(this.url));
         if (message?.type === 'navigate' && typeof message.url === 'string') {

@@ -5,7 +5,7 @@ export function capturePage(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scrimba Recorder</title>
+  <title>Scrumby Recorder</title>
   <style>
     * { box-sizing: border-box; }
     body { background: #181b22; color: #eef1f7; font: 16px system-ui, sans-serif; margin: 0; padding: 32px 20px; }
@@ -33,7 +33,7 @@ export function capturePage(): string {
 </head>
 <body>
 <main>
-  <h1>Scrimba Recorder</h1>
+  <h1>Scrumby Recorder</h1>
   <p>Share your screen to record the lesson. Add your camera and microphone below, and check their live previews before starting.</p>
   <div class="previews">
     <div class="camera">

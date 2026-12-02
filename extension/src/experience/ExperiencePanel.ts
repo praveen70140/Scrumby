@@ -103,7 +103,7 @@ export class ExperiencePanel implements vscode.Disposable {
       ? { ...route, markerTimeMs: route.markerTimeMs ?? Math.max(0, this.session.currentTimeMs - (this.session.lessonMeta.screenStartMs || 0)), recordingStartedAt: this.session.recordingStartMs }
       : route;
     if (!this.panel) {
-      this.panel = vscode.window.createWebviewPanel('scrimbaExperience', 'Scrimba', vscode.ViewColumn.One,
+      this.panel = vscode.window.createWebviewPanel('scrumbyExperience', 'Scrumby', vscode.ViewColumn.One,
         { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [this.context.extensionUri] });
       this.panel.webview.html = experienceDocument(this.panel.webview, this.context.extensionUri);
       this.panel.webview.onDidReceiveMessage(message => { void this.handle(message); });
@@ -169,7 +169,7 @@ export class ExperiencePanel implements vscode.Disposable {
     }
   }
   private updateLocation(): void {
-    if (this.panel) this.panel.title = `Scrimba · ${({ record: 'Recording studio', course: 'Course', lesson: 'Lesson', workspaces: 'Snapshots', studio: 'Studio' } as Record<string, string>)[this.route.page] || this.route.page.replace(/-/g, ' ')}`;
+    if (this.panel) this.panel.title = `Scrumby · ${({ record: 'Recording studio', course: 'Course', lesson: 'Lesson', workspaces: 'Snapshots', studio: 'Studio' } as Record<string, string>)[this.route.page] || this.route.page.replace(/-/g, ' ')}`;
     this.changeEmitter.fire();
   }
   private course(id: unknown): any {

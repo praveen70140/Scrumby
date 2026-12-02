@@ -7,7 +7,7 @@
     "@aws-sdk/client-s3": "^3.1119.0",
     "@aws-sdk/s3-request-presigner": "^3.1119.0",
     "@prisma/client": "^5.10.2",
-    "@scrimba-clone/shared": "workspace:*",
+    "@scrumby-clone/shared": "workspace:*",
     "bcryptjs": "^3.0.3",
     "hono": "^4.13.4",
     "jsonwebtoken": "^9.0.3"

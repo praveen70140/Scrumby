@@ -220,7 +220,7 @@ test('development switching guards active work and saves session state before ch
 });
 
 test('custom runtime creation writes the supplied flake and rejects an empty flake before creating a lesson', async () => {
-  const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'scrimba-custom-runtime-'));
+  const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'scrumby-custom-runtime-'));
   let creates = 0;
   const host = hostExperience({ workspace: { async createStarterWorkspace() { return { fsPath: folder }; } } });
   host.instance.identity = async () => teacher;

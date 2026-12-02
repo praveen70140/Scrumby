@@ -13,30 +13,30 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_appdir(build, appdir, icon):
-    app = appdir / 'usr/lib/scrimba'
+    app = appdir / 'usr/lib/scrumby'
     app.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(build, app, symlinks=True)
     launcher = appdir / 'AppRun'
     launcher.write_text('''#!/bin/sh
 set -e
 appdir="${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
-export SCRIMBA_APPIMAGE=1
-exec "$appdir/usr/lib/scrimba/bin/scrimba" "$@"
+export SCRUMBY_APPIMAGE=1
+exec "$appdir/usr/lib/scrumby/bin/scrumby" "$@"
 ''')
     launcher.chmod(0o755)
-    (appdir / 'scrimba.desktop').write_text('''[Desktop Entry]
+    (appdir / 'scrumby.desktop').write_text('''[Desktop Entry]
 Type=Application
-Name=Scrimba
+Name=Scrumby
 Comment=Interactive coding lessons and editor
 Exec=AppRun %F
-Icon=scrimba
+Icon=scrumby
 Categories=Development;IDE;TextEditor;
 Terminal=false
-StartupWMClass=Scrimba
-MimeType=x-scheme-handler/scrimba;
+StartupWMClass=Scrumby
+MimeType=x-scheme-handler/scrumby;
 ''')
-    shutil.copyfile(icon, appdir / 'scrimba.png')
-    (appdir / '.DirIcon').symlink_to('scrimba.png')
+    shutil.copyfile(icon, appdir / 'scrumby.png')
+    (appdir / '.DirIcon').symlink_to('scrumby.png')
 
 
 def download_checked(spec, destination):
@@ -51,7 +51,7 @@ def download_checked(spec, destination):
 
 def build_appimage(build, output):
     pins = json.loads((ROOT / 'appimage-tools.json').read_text())
-    with tempfile.TemporaryDirectory(prefix='scrimba-appimage-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='scrumby-appimage-') as temporary:
         work = Path(temporary)
         tool = work / 'appimagetool.AppImage'
         runtime = work / 'runtime-x86_64'
@@ -59,7 +59,7 @@ def build_appimage(build, output):
         download_checked(pins['runtime'], runtime)
         # Run the tooling without requiring FUSE on the CI runner.
         subprocess.run([str(tool), '--appimage-extract'], cwd=work, check=True, stdout=subprocess.DEVNULL)
-        appdir = work / 'Scrimba.AppDir'
+        appdir = work / 'Scrumby.AppDir'
         make_appdir(build, appdir, ROOT / 'source/resources/linux/code.png')
         subprocess.run([str(work / 'squashfs-root/AppRun'), '--runtime-file', str(runtime),
                         str(appdir), str(output.resolve())],

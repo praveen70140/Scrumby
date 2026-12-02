@@ -36,7 +36,7 @@ lessonsRouter.post('/:id/upload-urls', authMiddleware, async c => {
   for (const asset of body.assets) {
     if (!asset || typeof asset !== 'object' || !Object.hasOwn(media, asset.kind) || !Number.isSafeInteger(asset.size) || asset.size <= 0) return c.json({ error: 'Invalid asset manifest.' }, 400);
     const kind = asset.kind as Asset['kind'];
-    assets.push({ kind, size: asset.size, key: `scrimba/${lesson.id}/revisions/${body.revision}/${media[kind][0]}` });
+    assets.push({ kind, size: asset.size, key: `scrumby/${lesson.id}/revisions/${body.revision}/${media[kind][0]}` });
   }
   const revision = await db.lessonRevision.upsert({ where: { lesson_id_revision: { lesson_id: lesson.id, revision: body.revision } },
     create: { lesson_id: lesson.id, revision: body.revision, assets, duration_ms: body.durationMs, has_challenge: body.hasChallenge }, update: {} });

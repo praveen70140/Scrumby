@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { Course, Lesson } from '@scrimba-clone/shared';
+import { Course, Lesson } from '@scrumby-clone/shared';
 import * as http from 'http';
 import * as https from 'https';
 

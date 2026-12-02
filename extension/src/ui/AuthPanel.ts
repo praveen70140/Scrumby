@@ -22,7 +22,7 @@ export class AuthPanel implements vscode.Disposable {
       this.panel.reveal(vscode.ViewColumn.One);
       if (this.submitting || this.mode === mode) return;
     } else {
-      const panel = vscode.window.createWebviewPanel('scrim.account', 'Scrimba', vscode.ViewColumn.One, {
+      const panel = vscode.window.createWebviewPanel('scrim.account', 'Scrumby', vscode.ViewColumn.One, {
         enableScripts: true,
         localResourceRoots: [],
         retainContextWhenHidden: false,
@@ -35,7 +35,7 @@ export class AuthPanel implements vscode.Disposable {
       });
     }
     this.mode = mode;
-    this.panel.title = mode === 'signup' ? 'Scrimba: Sign Up' : 'Scrimba: Login';
+    this.panel.title = mode === 'signup' ? 'Scrumby: Sign Up' : 'Scrumby: Login';
     this.panel.webview.html = this.getHtml(mode);
   }
 
@@ -85,7 +85,7 @@ export class AuthPanel implements vscode.Disposable {
       if (!result?.token) throw new Error('The server did not return a session. Please try again.');
       await this.auth.setToken(result.token);
       this.panel?.dispose();
-      void vscode.window.showInformationMessage(mode === 'signup' ? 'Your Scrimba account is ready.' : 'Welcome back to Scrimba!');
+      void vscode.window.showInformationMessage(mode === 'signup' ? 'Your Scrumby account is ready.' : 'Welcome back to Scrumby!');
     } catch (error) {
       if (this.panel === panel) {
         await panel.webview.postMessage({
@@ -118,7 +118,7 @@ export class AuthPanel implements vscode.Disposable {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'none'; base-uri 'none';">
-  <title>${signup ? 'Sign Up' : 'Login'} | Scrimba</title>
+  <title>${signup ? 'Sign Up' : 'Login'} | Scrumby</title>
   <style nonce="${nonce}">
     * { box-sizing: border-box; }
     body { margin: 0; color: var(--vscode-foreground); background: var(--vscode-editor-background); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
@@ -158,8 +158,8 @@ export class AuthPanel implements vscode.Disposable {
 </head>
 <body>
   <main>
-    <h1>${signup ? 'Create your Scrimba account' : 'Welcome back to Scrimba'}</h1>
-    <p class="intro">${signup ? 'Choose how you want to use Scrimba and start your journey.' : 'Log in to continue to your courses and workspace.'}</p>
+    <h1>${signup ? 'Create your Scrumby account' : 'Welcome back to Scrumby'}</h1>
+    <p class="intro">${signup ? 'Choose how you want to use Scrumby and start your journey.' : 'Log in to continue to your courses and workspace.'}</p>
     <form id="account-form" novalidate>
       <div id="form-error" class="error" role="alert" tabindex="-1" hidden></div>
       ${signup
@@ -169,7 +169,7 @@ export class AuthPanel implements vscode.Disposable {
       ${signup ? `<p class="hint">Use at least 8 characters. Usernames use 3–30 letters, numbers, or underscores.</p>
       ${field('confirmPassword', 'Confirm password', 'password', 'new-password')}
       <fieldset aria-describedby="role-hint role-error">
-        <legend>How would you like to use Scrimba?</legend>
+        <legend>How would you like to use Scrumby?</legend>
         <p class="hint" id="role-hint">Choose one role for your account.</p>
         <div class="cards">
           <label class="card">
@@ -185,7 +185,7 @@ export class AuthPanel implements vscode.Disposable {
       </fieldset>` : ''}
       <button type="submit" id="submit">${signup ? 'Sign Up' : 'Login'}</button>
     </form>
-    <p class="switch">${signup ? 'Already have an account?' : 'New to Scrimba?'} <button id="switch" type="button">${signup ? 'Login' : 'Sign Up'}</button></p>
+    <p class="switch">${signup ? 'Already have an account?' : 'New to Scrumby?'} <button id="switch" type="button">${signup ? 'Login' : 'Sign Up'}</button></p>
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
