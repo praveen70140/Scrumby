@@ -21,12 +21,13 @@ export class ChallengeRunner {
     try {
       const args = [...developArgs(workspacePath), '--command', 'sh', '-c', command];
       const executable = 'nix';
-      const { stdout, stderr } = await execFile(executable, args, {
+      const options: childProcess.ExecFileOptions = {
         cwd: workspacePath,
-        timeout: timeoutMs,
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true,
-      });
+      };
+      if (timeoutMs > 0) options.timeout = timeoutMs;
+      const { stdout, stderr } = await execFile(executable, args, options);
       return { passed: true, output: [stdout, stderr].filter(Boolean).join('\n') || 'Passed successfully.' };
     } catch (error: any) {
       return {

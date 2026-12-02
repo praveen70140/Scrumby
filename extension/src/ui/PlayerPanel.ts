@@ -12,6 +12,7 @@ export class PlayerPanel {
   private server: LocalServer;
   private challenge: any;
   private shownLesson?: string;
+  private canAddChallenges = false;
 
   constructor(
     private context: vscode.ExtensionContext,
@@ -22,6 +23,8 @@ export class PlayerPanel {
   }
 
   public async show(lessonDir: string, reload = false): Promise<void> {
+    try { this.canAddChallenges = (await vscode.commands.executeCommand<string>('getContextKeyValue', 'scrim.userRole')) === 'teacher'; }
+    catch { this.canAddChallenges = false; }
     if (!reload && this.panel && this.shownLesson === lessonDir) {
       this.panel.webview.postMessage({ command: 'context', workspace: this.session.activeFork?.label, originMs: this.session.activeFork?.timestampMs, state: this.session.playerState });
       this.panel.reveal(vscode.ViewColumn.Two, true);
@@ -78,6 +81,11 @@ export class PlayerPanel {
           else this.pauseVideo();
           break;
         case 'checkChallenge': void this.player.checkChallenge().catch(e => vscode.window.showErrorMessage(e.message)); break;
+        case 'addChallenge':
+          this.player.pause();
+          if (Number.isFinite(message.timeMs)) this.session.currentTimeMs = Number(message.timeMs);
+          void vscode.commands.executeCommand('scrim.addChallenge', Number.isFinite(message.timeMs) ? Number(message.timeMs) : undefined).then(undefined, error => vscode.window.showErrorMessage(error?.message ?? String(error)));
+          break;
         case 'completeChallenge': void this.player.completeChallenge().catch(e => vscode.window.showErrorMessage(e.message)); break;
         case 'skipChallenge': void this.player.completeChallenge(true).catch(e => vscode.window.showErrorMessage(e.message)); break;
         case 'play': this.player.play(); break;
@@ -291,6 +299,7 @@ export class PlayerPanel {
                   <svg viewBox="0 0 24 24" style="width: 16px; height: 16px; margin-right: 4px;"><path d="M15 4c-1.1 0-2 .9-2 2 0 .53.22 1.01.57 1.34l-3.08 3.08c-.33-.35-.81-.57-1.34-.57s-1.01.22-1.34.57L4.73 7.34C5.08 7.01 5.3 6.53 5.3 6c0-1.1-.9-2-2-2s-2 .9-2 2 .9 2 2 2c.53 0 1.01-.22 1.34-.57l3.08 3.08c-.35.33-.57.81-.57 1.34s.22 1.01.57 1.34l-3.08 3.08C4.33 16.22 3.85 16 3.33 16c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2c0-.53-.22-1.01-.57-1.34l3.08-3.08c.33.35.81.57 1.34.57s1.01-.22 1.34-.57l3.08 3.08c-.35.33-.57.81-.57 1.34 0 1.1.9 2 2 2s2-.9 2-2-.9-2-2-2c-.53 0-1.01.22-1.34.57l-3.08-3.08c.35-.33.57-.81.57-1.34s-.22-1.01-.57-1.34l3.08-3.08c.33.35.81.57 1.34.57 1.1 0 2-.9 2-2s-.9-2-2-2z"/></svg>
                   Take Snapshot
                 </button>
+                ${this.canAddChallenges ? `<button class="btn" onclick="vscode.postMessage({command:'addChallenge',timeMs:startTimeMs + vid.currentTime * 1000})" title="Add a challenge at the current recording position" style="font-size: 13px; font-weight: 500; border: 1px solid rgba(255,255,255,0.3); border-radius: 4px; padding: 2px 8px;">Add Challenge</button>` : ''}
 
                 <select class="speed-select" aria-label="Playback speed" id="speedSelect" onchange="changeSpeed(this.value)" title="Playback Speed">
                   <option value="0.75">0.75x</option>

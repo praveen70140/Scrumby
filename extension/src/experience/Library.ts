@@ -30,7 +30,10 @@ export async function localCourses(): Promise<any[]> {
       const recording = await readJson(path.join(dir, 'recording-state.json'));
       const recorded = await exists(path.join(dir, 'lesson.scrim'));
       const ready = recorded && await exists(path.join(dir, 'screen.mp4'));
+      const scrim = recorded ? await ScrimReader.read(path.join(dir, 'lesson.scrim')).catch(() => undefined) : undefined;
+      const challenges = scrim?.events.filter((event: any) => event.type === 'challenge') ?? [];
       return { ...lesson, id: lessonId, courseId: id, recorded, ready, recording,
+        challenges,
         environmentReady: await exists(path.join(dir, 'starter', 'flake.lock')) };
     }));
     return { ...meta, id, lessons };

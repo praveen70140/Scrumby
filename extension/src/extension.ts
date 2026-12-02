@@ -20,6 +20,9 @@ import { Sidebar } from './experience/Sidebar';
 import { RecentLearning } from './experience/RecentLearning';
 import { Publisher } from './experience/Publisher';
 import { exists, localCourses, readJson, writeJson } from './experience/Library';
+import { ScrimReader } from './utils/ScrimReader';
+import { ScrimWriter } from './recorder/ScrimWriter';
+import { randomUUID } from 'crypto';
 
 export async function activate(context: vscode.ExtensionContext) {
   const api = new ApiClient();
@@ -215,7 +218,13 @@ export async function activate(context: vscode.ExtensionContext) {
     })();
     try { await stopping; } finally { stopping = undefined; }
   });
-  command('scrim.addChallenge', () => experience.show({ page: 'challenge', courseId: session.lessonMeta.courseId, lessonId: session.lessonMeta.id }));
+  command('scrim.addChallenge', async (timestampMs?: number) => {
+    let role: string | undefined;
+    try { role = await vscode.commands.executeCommand<string>('getContextKeyValue', 'scrim.userRole'); } catch { role = undefined; }
+    if (role !== 'teacher') throw new Error('Only teachers can add challenges.');
+    return experience.show({ page: 'challenge', courseId: session.lessonMeta.courseId, lessonId: session.lessonMeta.id,
+      markerTimeMs: typeof timestampMs === 'number' && Number.isFinite(timestampMs) ? Math.max(0, timestampMs - (session.lessonMeta.screenStartMs || 0)) : undefined });
+  });
   const markerTime = (values: any) => {
     if (!recorder || !session.isRecording || Number(values.recordingStartedAt) !== session.recordingStartMs) throw new Error('This marker belongs to a recording that has ended. Reopen the marker form.');
     const timestamp = Number(values.timestampMs);
@@ -224,8 +233,33 @@ export async function activate(context: vscode.ExtensionContext) {
   };
   command('scrim.saveChallenge', (values: any) => {
     const timestamp = markerTime(values), timeout = Number(values.timeLimitS);
-    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 600) throw new Error('Use a check time limit between 1 and 600 seconds.');
+    if (!Number.isInteger(timeout) || timeout < 0 || timeout > 600) throw new Error('Use a check time limit between 0 and 600 seconds. Use 0 for no time limit.');
     recorder!.addChallenge('ch-' + Date.now(), String(values.prompt).trim(), String(values.testCmd || '').trim(), String(values.hint || '').trim(), values.allowSkip === true, timestamp, timeout);
+  });
+  command('scrim.saveLessonChallenge', async (values: any) => {
+    if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before editing challenges.');
+    if (![values.courseId, values.lessonId].every((id: unknown) => typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id))) throw new Error('Invalid lesson identifier.');
+    const prompt = String(values.prompt || '').trim();
+    if (!prompt) throw new Error('Enter the challenge prompt.');
+    const timestampMs = Number(values.timestampMs);
+    if (!Number.isFinite(timestampMs) || timestampMs < 0) throw new Error('Choose a valid challenge position in the recording.');
+    const timeLimitS = values.timeLimitS === '' || values.timeLimitS === undefined ? 30 : Number(values.timeLimitS);
+    if (!Number.isInteger(timeLimitS) || timeLimitS < 0 || timeLimitS > 600) throw new Error('Use a check time limit between 0 and 600 seconds. Use 0 for no time limit.');
+    const lessonDir = Paths.getLessonDir(values.courseId, values.lessonId);
+    const scrimPath = path.join(lessonDir, 'lesson.scrim');
+    const scrim = await ScrimReader.read(scrimPath);
+    const durationMs = Number(scrim.meta.duration_ms ?? scrim.media?.screen?.duration_ms ?? 0);
+    if (timestampMs > durationMs) throw new Error('Challenge position cannot be past the end of the recording.');
+    const challengeId = typeof values.challengeId === 'string' && values.challengeId.trim() ? values.challengeId : `ch-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    const challenge = { t: Math.round(timestampMs), type: 'challenge' as const, id: challengeId, prompt,
+      hint: String(values.hint || '').trim(), test_cmd: String(values.testCmd || '').trim(), time_limit_s: timeLimitS, allow_skip: values.allowSkip === true };
+    const existing = scrim.events.findIndex(event => event.type === 'challenge' && event.id === challengeId);
+    if (existing >= 0) scrim.events[existing] = challenge;
+    else scrim.events.push(challenge);
+    scrim.events.sort((a, b) => a.t - b.t);
+    await ScrimWriter.write(scrimPath, scrim);
+    if (session.lessonDir === lessonDir) session.events = scrim.events;
+    await experience.refresh();
   });
   command('scrim.previewLesson', async (item?: any) => {
     const selected = await lessonItem(item);

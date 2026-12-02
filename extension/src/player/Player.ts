@@ -178,7 +178,7 @@ export class Player implements vscode.Disposable {
     this.playerPanel?.showChecking?.(true);
     try {
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Checking challenge in its course environment...' },
-        () => new ChallengeRunner().runChallenge(challenge.test_cmd, fork.forkPath, challenge.time_limit_s ? challenge.time_limit_s * 1000 : 30000));
+        () => new ChallengeRunner().runChallenge(challenge.test_cmd, fork.forkPath, challenge.time_limit_s == null ? 30000 : challenge.time_limit_s * 1000));
       // A long-running check must never complete a different snapshot.
       if (this.session.activeFork?.forkPath !== fork.forkPath) return;
       this.activeChallenge.lastResult = { ...result, output: result.output.slice(-32768), checkedAt: Date.now() };

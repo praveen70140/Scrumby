@@ -12,8 +12,9 @@ import { cancelEnvironment, environmentState, environmentLogPath, onEnvironmentC
 import { experienceDocument } from './Html';
 import { RecentLearning } from './RecentLearning';
 import { exists, listWorkspaces, localCourses, readJson, writeJson } from './Library';
+import { ScrimReader } from '../utils/ScrimReader';
 
-export interface ExperienceRoute { page: string; courseId?: string; lessonId?: string; markerTimeMs?: number; recordingStartedAt?: number; }
+export interface ExperienceRoute { page: string; courseId?: string; lessonId?: string; challengeId?: string; markerTimeMs?: number; recordingStartedAt?: number; }
 const pages = new Set(['learn', 'browse', 'workspaces', 'studio', 'courses', 'course', 'lesson', 'new-course', 'new-lesson', 'record', 'challenge', 'settings']);
 
 /** One editor destination; all UI, palette, and sidebar entry points share its operations. */
@@ -98,7 +99,9 @@ export class ExperiencePanel implements vscode.Disposable {
     return this.profile;
   }
   async show(route?: ExperienceRoute): Promise<void> {
-    if (route && pages.has(route.page)) this.route = ['challenge'].includes(route.page) ? { ...route, markerTimeMs: this.session.recordingElapsedMs, recordingStartedAt: this.session.recordingStartMs } : route;
+    if (route && pages.has(route.page)) this.route = ['challenge'].includes(route.page)
+      ? { ...route, markerTimeMs: route.markerTimeMs ?? Math.max(0, this.session.currentTimeMs - (this.session.lessonMeta.screenStartMs || 0)), recordingStartedAt: this.session.recordingStartMs }
+      : route;
     if (!this.panel) {
       this.panel = vscode.window.createWebviewPanel('scrimbaExperience', 'Scrimba', vscode.ViewColumn.One,
         { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [this.context.extensionUri] });
@@ -347,10 +350,15 @@ export class ExperiencePanel implements vscode.Disposable {
           }
           case 'stop': await this.execute('scrim.stopRecording'); break;
           case 'challenge': {
-            if (!this.session.isRecording) throw new Error('The recording has ended. Start a recording before adding a marker.');
             if (action === 'challenge' && !this.text(values.prompt, 10000)) throw new Error('Enter the challenge prompt.');
-            await this.execute('scrim.saveChallenge', values);
-            this.route = { page: 'record', courseId: this.session.lessonMeta.courseId, lessonId: this.session.lessonMeta.id }; break;
+            if (this.session.isRecording && !values.challengeId) {
+              await this.execute('scrim.saveChallenge', values);
+              this.route = { page: 'record', courseId: this.session.lessonMeta.courseId, lessonId: this.session.lessonMeta.id };
+            } else {
+              await this.execute('scrim.saveLessonChallenge', values);
+              this.route = { page: 'lesson', courseId: values.courseId, lessonId: values.lessonId };
+            }
+            break;
           }
           case 'terminal': await this.execute('scrim.openCourseTerminal'); break;
           case 'return-player': await this.execute('scrim.returnToLesson'); break;
