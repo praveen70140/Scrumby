@@ -171,6 +171,18 @@ test('reopening a folder restores playback separately from the fork timestamp', 
   expect(second.view.playVideo).not.toHaveBeenCalled();
 });
 
+test('continuing a saved workspace restores its last position while ordinary opening uses its origin', async () => {
+  const folder = await lesson(); const fork = await snapshot(folder);
+  const first = await makePlayer(); await first.learning.openFork(fork);
+  first.player.restorePosition(1700000023000, ['previous-checkpoint']); await first.learning.persist();
+  const second = await makePlayer(); await second.learning.openFork(fork, false, true);
+  expect(second.session.currentTimeMs).toBe(1700000023000);
+  expect(second.session.activeFork?.timestampMs).toBe(1700000006000);
+  expect(second.player.getHandledChallenges()).toEqual(['previous-checkpoint']);
+  await second.learning.openFork(fork);
+  expect(second.session.currentTimeMs).toBe(1700000006000);
+});
+
 test('switching folders persists each fork, restores video after reload, and preserves edits', async () => {
   const folder = await lesson(); const firstFork = await snapshot(folder);
   const first = await makePlayer(); await first.learning.openFork(firstFork);
@@ -281,6 +293,8 @@ test('challenge checkpoints snap to exact event time and allow editing without m
   await player.showActiveChallenge();
   player.play(); expect(session.playerState).toBe('CHALLENGE');
   await player.completeChallenge();
+  expect(session.playerState).toBe('PAUSED');
+  player.play();
   expect(session.playerState).toBe('PLAYING');
   const data = JSON.parse(await fs.readFile(path.join(session.activeFork!.forkPath, '.scrim-challenge.json'), 'utf8'));
   expect(data.completed).toBe(true);
@@ -507,4 +521,46 @@ describe('challenge authoring command', () => {
     expect(recorder.addChallenge).not.toHaveBeenCalled();
     expect(authorMessages.at(-1)).toContain('recording ended or changed');
   });
+});
+
+test('Nix preparation streams both outputs before completion and keeps the full log', async () => {
+  const { prepareCourseEnvironment } = await import('../src/workspace/CourseEnvironment');
+  const { onEnvironmentChange, environmentLogPath, environmentState } = await import('../src/workspace/EnvironmentTask');
+  const folder = path.join(root, 'streaming'); const tools = path.join(root, 'tools');
+  await fs.mkdir(folder); await fs.mkdir(tools);
+  await fs.writeFile(path.join(folder, 'flake.nix'), '{}');
+  await fs.writeFile(path.join(tools, 'nix'), '#!/bin/sh\nprintf "stdout progress\\n"\nprintf "stderr diagnostic\\n" >&2\n', { mode: 0o755 });
+  const previous = process.env.PATH; process.env.PATH = tools;
+  const updates: Array<{ running: boolean; log: string }> = [];
+  const unsubscribe = onEnvironmentChange(state => updates.push(state));
+  try {
+    await prepareCourseEnvironment(folder);
+    expect(updates.some(s => s.running && s.log.includes('stdout progress'))).toBe(true);
+    expect(updates.some(s => s.running && s.log.includes('stderr diagnostic'))).toBe(true);
+    const log = await fs.readFile(environmentLogPath(folder), 'utf8');
+    expect(log).toContain('stdout progress'); expect(log).toContain('stderr diagnostic');
+    expect(log).toContain('Locked development shell verified');
+    expect(environmentState()?.phase).toBe('Environment ready');
+    expect(environmentState()?.running).toBe(false);
+  } finally { unsubscribe(); process.env.PATH = previous; }
+});
+
+test('environment preparation can be cancelled and a concurrent preparation is rejected', async () => {
+  const { runEnvironment, cancelEnvironment, onEnvironmentChange, environmentState } = await import('../src/workspace/EnvironmentTask');
+  const folder = path.join(root, 'cancel'); const tools = path.join(root, 'tools');
+  await fs.mkdir(folder); await fs.mkdir(tools);
+  await fs.writeFile(path.join(tools, 'nix'), '#!/bin/sh\necho waiting\nwhile :; do :; done\n', { mode: 0o755 });
+  const previous = process.env.PATH; process.env.PATH = tools;
+  let sawOutput!: () => void;
+  const output = new Promise<void>(resolve => { sawOutput = resolve; });
+  const unsubscribe = onEnvironmentChange(state => { if (state.log.includes('waiting')) sawOutput(); });
+  try {
+    const pending = runEnvironment(folder, run => run([], 'Test shell', 2000));
+    await output;
+    await expect(runEnvironment(folder, async () => {})).rejects.toThrow('already being prepared');
+    cancelEnvironment();
+    await expect(pending).rejects.toThrow('cancelled');
+    expect(environmentState()?.running).toBe(false);
+    expect(environmentState()?.phase).toBe('Cancelled');
+  } finally { unsubscribe(); process.env.PATH = previous; }
 });

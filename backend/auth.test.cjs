@@ -9,6 +9,8 @@ function setup(options = {}) {
   const users = [];
   const payloads = [];
   const db = { user: {
+    async findMany() { return users.map(({ id, email, username, role }) => ({ id, email, username, role })); },
+    async findUnique({ where }) { const user = users.find(u => u.id === where.id); return user ? { id: user.id, email: user.email, username: user.username, role: user.role } : null; },
     async findFirst({ where }) {
       if (options.unavailable) throw new Error('database unavailable');
       return users.find(user => where.OR.some(clause => Object.entries(clause).every(([key, value]) => user[key] === value)));
@@ -31,7 +33,7 @@ function setup(options = {}) {
   }).outputText;
   const module = { exports: {} };
   vm.runInNewContext('(function(require,module,exports){' + js + '\n})', {
-    Buffer, console, process: { env: { JWT_SECRET: options.noSecret ? undefined : 'test-secret' } },
+    Buffer, console, process: { env: { JWT_SECRET: options.noSecret ? undefined : 'test-secret', SCRIM_DEV_AUTH: options.devAuth, NODE_ENV: options.nodeEnv } },
   })(name => overrides[name] ?? require(name), module, module.exports);
   async function request(route, body) {
     const response = await module.exports.authRouter.request(route, {
@@ -109,4 +111,29 @@ test('server failures return retryable messages and missing secrets prevent writ
   const missing = setup({ noSecret: true });
   assert.equal((await missing.request('/register', account)).status, 500);
   assert.equal(missing.users.length, 0);
+});
+
+for (const options of [{ devAuth: 'false' }, { nodeEnv: 'production' }, { devAuth: 'true', nodeEnv: 'production' }]) {
+  test(`development auth is hidden when disabled: ${JSON.stringify(options)}`, async () => {
+    const s = setup(options);
+    assert.equal((await s.router.request('/dev/users')).status, 404);
+    assert.equal((await s.request('/dev/login', { userId: '1' })).status, 404);
+    assert.equal(s.payloads.length, 0);
+  });
+}
+test('development auth lists safe account fields and issues a marked session for the selected role', async () => {
+  const s = setup({ nodeEnv: 'development' });
+  await s.request('/register', { ...account, role: 'teacher' });
+  const response = await s.router.request('/dev/users');
+  const users = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(users[0].password_hash, undefined);
+  assert.equal(users[0].role, 'teacher');
+  assert.equal((await s.request('/dev/login', {})).status, 400);
+  assert.equal((await s.request('/dev/login', { userId: 'missing' })).status, 404);
+  const login = await s.request('/dev/login', { userId: users[0].id });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.password_hash, undefined);
+  assert.equal(s.payloads.at(-1).development, true);
+  assert.equal(s.payloads.at(-1).role, 'teacher');
 });

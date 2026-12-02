@@ -7,6 +7,7 @@ import { StateManager } from '../core/StateManager';
 import { ForkManager } from './ForkManager';
 import { ScrimReader } from '../utils/ScrimReader';
 import { PlayerPanel } from '../ui/PlayerPanel';
+import { ensureSnapshotParentTrust } from '../workspace/WorkspaceTrust';
 
 /**
  * The main Player Engine for Video-Only playback.
@@ -17,6 +18,7 @@ export class Player implements vscode.Disposable {
   private playerPanel?: PlayerPanel;
   private activeChallenge: any;
   private checking = false;
+  private forking = false;
   private handledChallenges = new Set<string>();
   private lessonGeneration = 0;
   private transitionSubscription: vscode.Disposable;
@@ -67,7 +69,9 @@ export class Player implements vscode.Disposable {
       id: data.meta.id,
       courseId: data.meta.courseId || '',
       title: data.meta.title,
-      durationMs: data.meta.duration_ms || 0,
+      durationMs: data.meta.duration_ms ?? data.media?.screen?.duration_ms ?? 0,
+      hasAudio: !!data.media?.audio,
+      hasWebcam: !!data.media?.webcam,
       screenStartMs: data.media?.screen?.start_time_ms,
       audioOffsetMs: (data.media?.screen?.start_time_ms ?? 0) - (data.media?.audio?.start_time_ms ?? data.media?.screen?.start_time_ms ?? 0),
       webcamOffsetMs: (data.media?.screen?.start_time_ms ?? 0) - (data.media?.webcam?.start_time_ms ?? data.media?.screen?.start_time_ms ?? 0),
@@ -112,7 +116,8 @@ export class Player implements vscode.Disposable {
         void this.handleChallenge(event).catch(error => {
           console.error('[Player] Challenge failed to open:', error);
           vscode.window.showErrorMessage(`Could not open challenge workspace: ${error?.message ?? error}`);
-          if (this.stateManager.canTransition('PLAYING')) this.play();
+          this.handledChallenges.delete(event.id);
+          this.stateManager.reset('PAUSED');
         });
         break;
       }
@@ -149,14 +154,18 @@ export class Player implements vscode.Disposable {
   public async showActiveChallenge(): Promise<void> {
     this.activeChallenge = undefined;
     const fork = this.session.activeFork;
+    let savedChallenge: any;
     if (fork?.challengeId) {
       const challenge = JSON.parse(await fs.readFile(path.join(fork.forkPath, '.scrim-challenge.json'), 'utf8'));
+      savedChallenge = challenge;
       if (!challenge.completed) {
         this.activeChallenge = challenge;
         if (this.stateManager.canTransition('CHALLENGE')) this.stateManager.transition('CHALLENGE');
       }
     }
     this.playerPanel?.showChallenge(this.activeChallenge);
+    if (savedChallenge?.lastResult) this.playerPanel?.showChallengeResult(savedChallenge.lastResult.passed, savedChallenge.lastResult.output, savedChallenge.lastResult.category);
+    if (savedChallenge?.completed) this.playerPanel?.showChallengeCompletion?.(savedChallenge.outcome === 'skipped');
   }
 
   public async checkChallenge(): Promise<void> {
@@ -166,29 +175,33 @@ export class Player implements vscode.Disposable {
     if (!fork || !challenge) { vscode.window.showInformationMessage('No active challenge.'); return; }
     if (!challenge.test_cmd) { await this.completeChallenge(); return; }
     this.checking = true;
+    this.playerPanel?.showChecking?.(true);
     try {
       const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Checking challenge in its course environment...' },
-        () => new ChallengeRunner().runChallenge(challenge.test_cmd, fork.forkPath, challenge.time_limit_s ? challenge.time_limit_s * 1000 : 30000));
+        () => new ChallengeRunner().runChallenge(challenge.test_cmd, fork.forkPath, challenge.time_limit_s == null ? 30000 : challenge.time_limit_s * 1000));
       // A long-running check must never complete a different snapshot.
       if (this.session.activeFork?.forkPath !== fork.forkPath) return;
-      this.playerPanel?.showChallengeResult(result.passed, result.output);
+      this.activeChallenge.lastResult = { ...result, output: result.output.slice(-32768), checkedAt: Date.now() };
+      await fs.writeFile(path.join(fork.forkPath, '.scrim-challenge.json'), JSON.stringify(this.activeChallenge, null, 2));
+      this.playerPanel?.showChallengeResult(result.passed, result.output, result.category);
       if (result.passed) await this.finishChallenge();
-    } finally { this.checking = false; }
+    } finally { this.checking = false; this.playerPanel?.showChecking?.(false); }
   }
 
   public async completeChallenge(skip = false): Promise<void> {
     if (!vscode.workspace.isTrusted || !this.activeChallenge) return;
     if (skip ? !this.activeChallenge.allow_skip : !!this.activeChallenge.test_cmd) return;
-    await this.finishChallenge();
+    await this.finishChallenge(skip);
   }
 
-  private async finishChallenge(): Promise<void> {
+  private async finishChallenge(skipped = false): Promise<void> {
     if (!this.session.activeFork || !this.activeChallenge) return;
     const filename = path.join(this.session.activeFork.forkPath, '.scrim-challenge.json');
-    await fs.writeFile(filename, JSON.stringify({ ...this.activeChallenge, completed: true }, null, 2));
+    await fs.writeFile(filename, JSON.stringify({ ...this.activeChallenge, completed: true, outcome: skipped ? 'skipped' : 'completed' }, null, 2));
     this.activeChallenge = undefined;
     this.playerPanel?.showChallenge(undefined);
-    this.play();
+    this.stateManager.reset('PAUSED');
+    this.playerPanel?.showChallengeCompletion?.(skipped);
   }
 
   public seekTo(timeMs: number): void {
@@ -200,15 +213,19 @@ export class Player implements vscode.Disposable {
   }
 
   public async fork(): Promise<void> {
-    if (this.session.playerState === 'PLAYING') {
-      this.pause();
-    }
-    
-    if (this.stateManager.canTransition('FORKED')) {
-      this.stateManager.transition('FORKED');
-      await this.forkManager.createFork();
-      this.notifyWorkspaceSnapshot();
-    }
+    if (this.forking) return;
+    if (!await ensureSnapshotParentTrust()) return;
+    if (!this.session.lessonDir) throw new Error('Open a lesson before creating a workspace.');
+    this.forking = true;
+    try {
+      if (this.session.playerState === 'PLAYING') this.pause();
+      if (this.stateManager.canTransition('FORKED')) {
+        this.stateManager.transition('FORKED');
+        await this.forkManager.createFork();
+        this.notifyWorkspaceSnapshot();
+      }
+    } catch (error) { this.stateManager.reset('PAUSED'); throw error; }
+    finally { this.forking = false; }
   }
 
   private notifyWorkspaceSnapshot(): void {

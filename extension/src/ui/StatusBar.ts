@@ -29,37 +29,29 @@ export class StatusBar implements vscode.Disposable {
   }
 
   private update(): void {
-    const state = this.session.playerState;
-    const time = ScrimSession.formatTime(this.session.currentTimeMs);
-
-    // Reset default command and color
-    this.item.command = 'scrim.togglePlayPause';
+    // The status bar is an indicator and navigation affordance, never a playback control.
+    this.item.command = 'scrim.home';
     this.item.color = undefined;
 
-    if (state === 'IDLE') {
-      this.item.text = `$(play-circle) Scrimba`;
-      this.item.tooltip = 'Scrimba';
-      this.item.command = 'scrim.catalog'; // fallback quick entry
-    } else if (state === 'PLAYING') {
-      this.item.text = `$(debug-pause) Scrimba: ${time}`;
-      this.item.tooltip = 'Click to Pause';
-    } else if (state === 'PAUSED') {
-      this.item.text = `$(play) Scrimba: ${time}`;
-      this.item.tooltip = 'Click to Play';
-    } else if (state === 'FORKED') {
-      this.item.text = `$(git-branch) Scrimba: Editing Workspace`;
-      this.item.tooltip = 'You are editing a workspace snapshot. Click to resume playback.';
-      this.item.command = 'scrim.resume';
-    } else if (state === 'CHALLENGE') {
-      this.item.text = `$(tasklist) Scrimba: Challenge`;
-      this.item.tooltip = 'Complete the challenge or skip to continue.';
-      this.item.command = undefined; // No toggle play/pause here
+    if (this.session.activeFork && !this.session.isRecording) {
+      const snapshot = this.session.activeFork;
+      this.item.text = '$(git-branch) Scrimba: Snapshot';
+      this.item.tooltip = `${this.session.lessonMeta.courseId} · ${this.session.lessonMeta.title}\n${snapshot.label}\nClick to return to the previous directory.`;
+      this.item.command = 'scrim.returnToLesson';
+      return;
     }
 
+    this.item.text = '$(book) Scrimba';
+    this.item.tooltip = 'Open Scrimba';
+    if (!['idle', 'ready', 'failed', 'recording'].includes(this.session.recordingPhase)) {
+      this.item.text = `$(sync~spin) Scrimba: ${this.session.recordingPhase}`;
+      this.item.command = 'scrim.startRecording';
+      this.item.tooltip = 'Return to recording setup and progress';
+    }
     if (this.session.isRecording) {
-      this.item.text = `$(record) REC ${ScrimSession.formatTime(this.session.recordingElapsedMs)}`;
-      this.item.tooltip = 'Click to Stop Recording';
-      this.item.command = 'scrim.stopRecording';
+      this.item.text = '$(record) Scrimba: Recording';
+      this.item.tooltip = 'Open recording controls.';
+      this.item.command = 'scrim.startRecording';
       this.item.color = new vscode.ThemeColor('errorForeground');
     }
   }

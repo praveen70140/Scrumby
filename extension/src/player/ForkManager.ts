@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { WorkspaceManager } from '../workspace/WorkspaceManager';
 import { ScrimSession } from '../core/ScrimSession';
 import { StateHydrator } from './StateHydrator';
+import { ensureSnapshotParentTrust } from '../workspace/WorkspaceTrust';
 
 export interface SnapshotChallenge {
   id: string;
@@ -20,6 +21,9 @@ export class ForkManager {
   constructor(private session: ScrimSession, private context: vscode.ExtensionContext) {}
 
   public async createFork(challenge?: SnapshotChallenge): Promise<vscode.Uri> {
+    if (!await ensureSnapshotParentTrust()) {
+      throw new Error('Trust the snapshot parent folder in VS Code before creating a snapshot.');
+    }
     const lessonId = this.session.lessonMeta.id;
     const timestampMs = this.session.currentTimeMs;
     const relTimeMs = Math.max(0, timestampMs - (this.session.lessonMeta.screenStartMs || 0));

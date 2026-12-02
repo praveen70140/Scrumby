@@ -27,17 +27,30 @@ coursesRouter.get('/', async (c) => {
   return c.json({ data: courses, meta: { page, limit, total } });
 });
 
+// Authored courses include drafts; public routes never reveal draft lessons.
+coursesRouter.get('/mine', authMiddleware, async c => {
+  const user = c.get('user');
+  return c.json(await db.course.findMany({ where: { author_id: user.sub },
+    include: { lessons: { orderBy: { order_index: 'asc' } } }, orderBy: { created_at: 'desc' } }));
+});
+
 // Create a new course (requires auth)
 coursesRouter.post('/', authMiddleware, async (c) => {
   const user = c.get('user') as JwtPayload;
-  const { title, description, tags, level } = await c.req.json();
+  const { title, description, tags, level, id } = await c.req.json();
 
-  if (!title) {
+  if (typeof title !== 'string' || !title.trim() || title.length > 200) {
     return c.json({ error: 'Title is required' }, 400);
   }
 
+  if (id && !/^[a-f0-9-]{36}$/i.test(id)) return c.json({ error: 'Invalid creation identifier' }, 400);
+  if (id) {
+    const existing = await db.course.findUnique({ where: { id } });
+    if (existing) return existing.author_id === user.sub ? c.json(existing) : c.json({ error: 'Creation identifier already used' }, 409);
+  }
   const course = await db.course.create({
     data: {
+      ...(id ? { id } : {}),
       author_id: user.sub,
       title,
       description,
@@ -80,16 +93,21 @@ coursesRouter.get('/:id', async (c) => {
     }
   }
 
-  return c.json(course);
+  let isAuthor = false;
+  const bearer = c.req.header('Authorization');
+  if (bearer?.startsWith('Bearer ') && process.env.JWT_SECRET) {
+    try { isAuthor = (jwt.verify(bearer.slice(7), process.env.JWT_SECRET, { algorithms: ['HS256'] }) as any).sub === course.author_id; } catch {}
+  }
+  return c.json({ ...course, lessons: course.lessons.filter(lesson => isAuthor || lesson.published) });
 });
 
 // Create a new lesson in a course
 coursesRouter.post('/:id/lessons', authMiddleware, async (c) => {
   const courseId = c.req.param('id');
   const user = c.get('user');
-  const { title } = await c.req.json();
+  const { title, id } = await c.req.json();
 
-  if (!title) {
+  if (typeof title !== 'string' || !title.trim() || title.length > 200) {
     return c.json({ error: 'Title is required' }, 400);
   }
 
@@ -100,6 +118,12 @@ coursesRouter.post('/:id/lessons', authMiddleware, async (c) => {
 
   if (course.author_id !== user.sub) {
     return c.json({ error: 'Only the author can create lessons' }, 403);
+  }
+
+  if (id && !/^[a-f0-9-]{36}$/i.test(id)) return c.json({ error: 'Invalid creation identifier' }, 400);
+  if (id) {
+    const existing = await db.lesson.findUnique({ where: { id } });
+    if (existing) return existing.course_id === courseId ? c.json(existing) : c.json({ error: 'Creation identifier already used' }, 409);
   }
 
   // Use a transaction to safely compute the next order_index
@@ -113,6 +137,7 @@ coursesRouter.post('/:id/lessons', authMiddleware, async (c) => {
 
     return tx.lesson.create({
       data: {
+        ...(id ? { id } : {}),
         course_id: courseId as string,
         title,
         order_index: next_order,
@@ -151,7 +176,11 @@ coursesRouter.delete('/:id', authMiddleware, async (c) => {
   if (!course) return c.json({ error: 'Course not found' }, 404);
   if (course.author_id !== user.sub) return c.json({ error: 'Forbidden' }, 403);
 
-  await db.course.delete({ where: { id: courseId } });
+  await db.$transaction(async tx => {
+    await tx.progress.deleteMany({ where: { lesson: { course_id: courseId } } });
+    await tx.enrollment.deleteMany({ where: { course_id: courseId } });
+    await tx.course.delete({ where: { id: courseId } });
+  });
   return c.json({ success: true });
 });
 

@@ -109,6 +109,7 @@ export class AuthPanel implements vscode.Disposable {
       <div class="field">
         <label for="${name}">${label}</label>
         <input id="${name}" name="${name}" type="${type}" autocomplete="${autocomplete}" required aria-describedby="${name}-error" ${attributes}>
+        ${type === 'password' ? `<button type="button" class="password-toggle" id="${name}-visibility" aria-controls="${name}" aria-pressed="false">Show password</button>` : ''}
         <p class="field-error" id="${name}-error"></p>
       </div>`;
     return `<!DOCTYPE html>
@@ -131,6 +132,7 @@ export class AuthPanel implements vscode.Disposable {
     input:not([type="radio"]) { width: 100%; padding: 11px 12px; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent)); border-radius: 5px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); font: inherit; }
     input:focus-visible, button:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px; }
     input[aria-invalid="true"] { border-color: var(--vscode-inputValidation-errorBorder); }
+    .password-toggle {border:0;background:transparent;color:var(--vscode-textLink-foreground);padding:4px 0;font-size:12px}
     .field-error { color: var(--vscode-errorForeground); font-size: 12px; line-height: 1.5; margin: 5px 0 0; }
     .field-error:empty { display: none; }
     fieldset { padding: 0; margin: 26px 0; border: 0; min-width: 0; }
@@ -192,6 +194,15 @@ export class AuthPanel implements vscode.Disposable {
     const submit = document.getElementById('submit');
     const switchButton = document.getElementById('switch');
     const errorBox = document.getElementById('form-error');
+    for (const name of ['password','confirmPassword']) {
+      const toggle = document.getElementById(name + '-visibility');
+      if (toggle) toggle.addEventListener('click', () => {
+        const input = document.getElementById(name), show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        toggle.textContent = show ? 'Hide password' : 'Show password';
+        toggle.setAttribute('aria-pressed', String(show));
+      });
+    }
     let busy = false;
     function setBusy(value) {
       busy = value;

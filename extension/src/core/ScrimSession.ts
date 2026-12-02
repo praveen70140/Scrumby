@@ -10,6 +10,8 @@ export interface LessonMeta {
   screenStartMs?: number;
   audioOffsetMs?: number;
   webcamOffsetMs?: number;
+  hasAudio?: boolean;
+  hasWebcam?: boolean;
 }
 
 export interface ForkInfo {
@@ -43,8 +45,11 @@ export class ScrimSession {
   public activeFork: ForkInfo | null = null;  // currently open fork, if any
 
   // ── Recording state (used in teacher mode) ────────────────────────────────
+  public recordingPhase: 'idle' | 'preparing' | 'awaiting capture' | 'recording' | 'saving' | 'processing' | 'ready' | 'failed' = 'idle';
   public isRecording: boolean = false;
   public recordingStartMs: number = 0;
+  public recordingCaptureStartMs: number = 0;
+  public recordingDurationMs: number = 0;
   public recordedEvents: ScrimEvent[] = [];
 
   constructor(meta?: LessonMeta) {
@@ -53,8 +58,8 @@ export class ScrimSession {
 
   /** Returns elapsed time since recording started */
   public get recordingElapsedMs(): number {
-    if (!this.isRecording) return 0;
-    return Date.now() - this.recordingStartMs;
+    if (!this.isRecording) return this.recordingDurationMs;
+    return Date.now() - (this.recordingCaptureStartMs || this.recordingStartMs);
   }
 
   /** Returns a human-readable label like "1:24" for a given ms value */

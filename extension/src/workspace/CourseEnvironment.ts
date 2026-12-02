@@ -4,6 +4,8 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { applyEdits, modify, parse, ParseError } from 'jsonc-parser';
 
+import { runEnvironment, environmentState } from './EnvironmentTask';
+
 const run = promisify(execFile);
 export const COURSE_PROFILE = 'Scrim Course Environment';
 const features = ['--extra-experimental-features', 'nix-command flakes'];
@@ -105,17 +107,17 @@ export async function configureCourseFolder(workspacePath: string, label: string
 export async function prepareCourseEnvironment(workspacePath: string): Promise<void> {
   if (!(await hasFile(path.join(workspacePath, 'flake.nix')))) return;
   try {
-    await run('nix', [...features, 'flake', 'lock', pathFlake(workspacePath)], { cwd: workspacePath, timeout: 180000, maxBuffer: 4 * 1024 * 1024 });
-    // Nix omits the lockfile for flakes with no inputs. Keep the recording contract explicit.
-    if (!(await hasFile(path.join(workspacePath, 'flake.lock')))) {
-      await fs.writeFile(path.join(workspacePath, 'flake.lock'), JSON.stringify({ nodes: { root: {} }, root: 'root', version: 7 }, null, 2));
-    }
-    // A lockfile alone does not prove the requested packages exist or the shell builds.
-    await run('nix', [...features, 'develop', pathFlake(workspacePath), '--no-update-lock-file', '--command', 'true'], {
-      cwd: workspacePath, timeout: 300000, maxBuffer: 4 * 1024 * 1024,
+    await runEnvironment(workspacePath, async stream => {
+      await stream([...features, 'flake', 'lock', pathFlake(workspacePath)], 'Resolving and locking inputs', 180000);
+      // Nix omits the lockfile for flakes with no inputs. Keep the recording contract explicit.
+      if (!(await hasFile(path.join(workspacePath, 'flake.lock')))) {
+        await fs.writeFile(path.join(workspacePath, 'flake.lock'), JSON.stringify({ nodes: { root: {} }, root: 'root', version: 7 }, null, 2));
+      }
+      // A lockfile alone does not prove the requested packages exist or the shell builds.
+      await stream([...features, 'develop', pathFlake(workspacePath), '--no-update-lock-file', '--command', 'true'], 'Building development shell', 1800000);
+      await configureCourseFolder(workspacePath, path.basename(workspacePath));
     });
-    await configureCourseFolder(workspacePath, path.basename(workspacePath));
   } catch (error: any) {
-    throw new Error(`Could not prepare the course environment. Install Nix and resolve flake errors before recording. ${error.stderr || error.message}`);
+    throw new Error(`Could not prepare the course environment. Install Nix and resolve flake errors before recording. ${error.stderr || error.message}\n${environmentState()?.log.slice(-4000) || ''}`);
   }
 }

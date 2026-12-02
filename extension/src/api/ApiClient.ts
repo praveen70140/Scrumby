@@ -64,9 +64,7 @@ export class ApiClient {
             try { resolve(data ? JSON.parse(data) : null); }
             catch (e) { reject(new Error('Invalid JSON response')); }
           } else if (res.statusCode === 401 && requiresSession) {
-            vscode.window.showErrorMessage('Session expired. Please log in again.');
-            vscode.commands.executeCommand('scrim.login');
-            reject(new Error(`API Error: 401 Unauthorized`));
+            reject(new Error('Your session has expired. Sign in again to continue. Your local work is safe.'));
           } else {
             let message = `API Error: ${res.statusCode} ${res.statusMessage}`;
             try {
@@ -120,7 +118,14 @@ export class ApiClient {
   }
 
   public async getCourses(): Promise<Course[]> {
-    const res = await this.request<{data: Course[]}>('GET', '/courses'); return res.data;
+    const courses: Course[] = [];
+    let page = 1;
+    while (true) {
+      const res = await this.request<{ data: Course[]; meta?: { total: number } }>('GET', `/courses?page=${page}&limit=100`);
+      courses.push(...res.data);
+      if (!res.data.length || !res.meta || courses.length >= res.meta.total) return courses;
+      page++;
+    }
   }
 
   public async getCourse(courseId: string): Promise<Course & { lessons: Lesson[] }> {
@@ -136,12 +141,12 @@ export class ApiClient {
     await this.request('DELETE', `/courses/${courseId}`);
   }
 
-  public async createCourse(title: string): Promise<any> {
-    return this.request('POST', '/courses', { title });
+  public async createCourse(title: string, id?: string): Promise<any> {
+    return this.request('POST', '/courses', { title, id });
   }
 
-  public async createLesson(courseId: string, title: string): Promise<any> {
-    return this.request('POST', `/courses/${courseId}/lessons`, { title });
+  public async createLesson(courseId: string, title: string, id?: string): Promise<any> {
+    return this.request('POST', `/courses/${courseId}/lessons`, { title, id });
   }
 
   public async enroll(courseId: string): Promise<void> {

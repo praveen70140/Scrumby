@@ -175,10 +175,10 @@ test('logging out during a pending update closes management and cannot restore t
   assert.equal(s.token, undefined);
 });
 
-test('My Account is contributed as a webview for both authenticated roles', () => {
+test('Scrimba uses one navigation view and exposes account management from its footer', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
-  const view = manifest.contributes.views['scrim-sidebar'].find(view => view.id === 'scrim.myAccount');
-  assert.equal(view.name, 'My Account');
-  assert.equal(view.type, 'webview');
-  assert.equal(view.when, 'scrim.isLoggedIn && (scrim.userRole == student || scrim.userRole == teacher)');
+  const views = manifest.contributes.views['scrim-sidebar'];
+  assert.deepEqual(views, [{ id: 'scrim.home', name: 'Scrimba', type: 'webview' }]);
+  const sidebar = fs.readFileSync(path.join(__dirname, 'media/experience/sidebar.js'), 'utf8');
+  assert.match(sidebar, /Account & settings/);
 });

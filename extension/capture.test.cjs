@@ -78,6 +78,7 @@ function browser() {
       }, async getDisplayMedia() { return new Stream([new Track('video')]); },
     } },
     window, AudioContext, MediaRecorder, MediaStream: Stream, EventSource, performance: { now: () => 1000 },
+    setTimeout(fn) { fn(); return 1; },
     setInterval(fn) { intervals.push(fn); return intervals.length; }, clearInterval() {},
     requestAnimationFrame(fn) { window.frame = fn; return 1; }, cancelAnimationFrame() {},
     async fetch(url, options) { requests.push({ url, ...options }); return { ok: true }; }, console,

@@ -54,6 +54,9 @@ model Lesson {
   created_at    DateTime  @default(now()) @db.Timestamptz
 
   progress      Progress[]
+  audio_key     String?
+  published_revision String?
+  revisions     LessonRevision[]
 
   @@map("lessons")
 }
@@ -79,4 +82,19 @@ model Progress {
 
   @@id([user_id, lesson_id])
   @@map("progress")
+}
+
+model LessonRevision {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lesson_id     String   @db.Uuid
+  lesson        Lesson   @relation(fields: [lesson_id], references: [id], onDelete: Cascade)
+  revision      String
+  assets        Json
+  duration_ms   Int
+  has_challenge Boolean
+  published     Boolean  @default(false)
+  created_at    DateTime @default(now()) @db.Timestamptz
+
+  @@unique([lesson_id, revision])
+  @@map("lesson_revisions")
 }

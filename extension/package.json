@@ -15,22 +15,25 @@
   "activationEvents": [
     "onCommand:scrim.register",
     "onCommand:scrim.login",
-    "onView:scrim.catalog",
-    "onView:scrim.myCourses",
-    "onView:scrim.myLearning",
-    "onView:scrim.myForks",
     "workspaceContains:**/.scrim-session.json",
     "workspaceContains:.scrim-workspace.json",
     "workspaceContains:.fork-meta.json",
-    "workspaceContains:.vscode/scrim-course-terminal.sh"
+    "workspaceContains:.vscode/scrim-course-terminal.sh",
+    "onView:scrim.home"
   ],
   "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "Scrimba can display lessons and snapshots in untrusted folders. Course terminals and snapshot tooling require explicit workspace trust."
+    }
+  },
   "scripts": {
     "vscode:prepublish": "npm run package",
     "compile": "tsc -b --force",
     "watch": "tsc -b -w",
     "package": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --main-fields=module,main && node tests/bundle-smoke.cjs",
-    "test": "bun test tests && node --test account.test.cjs auth-panel.test.cjs auth.test.cjs capture.test.cjs"
+    "test": "bun test tests && node --test account.test.cjs auth-panel.test.cjs auth.test.cjs capture.test.cjs experience.test.cjs download.test.cjs"
   },
   "contributes": {
     "commands": [
@@ -40,43 +43,19 @@
         "icon": "$(add)"
       },
       {
-        "command": "scrim.renameCourse",
-        "title": "Scrim: Rename Course",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "scrim.deleteCourse",
-        "title": "Scrim: Delete Course",
-        "icon": "$(trash)"
-      },
-      {
         "command": "scrim.newLesson",
         "title": "Scrim: New Lesson",
         "icon": "$(add)"
       },
       {
-        "command": "scrim.renameLesson",
-        "title": "Scrim: Rename Lesson",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "scrim.deleteLesson",
-        "title": "Scrim: Delete Lesson",
-        "icon": "$(trash)"
-      },
-      {
         "command": "scrim.startRecording",
-        "title": "Scrim: Start Recording",
+        "title": "Scrim: Prepare Recording",
         "icon": "$(record)"
       },
       {
         "command": "scrim.stopRecording",
         "title": "Scrim: Stop Recording",
         "icon": "$(stop)"
-      },
-      {
-        "command": "scrim.markChapter",
-        "title": "Scrim: Mark Chapter Here"
       },
       {
         "command": "scrim.addChallenge",
@@ -89,7 +68,7 @@
       },
       {
         "command": "scrim.publishLesson",
-        "title": "Scrim: Publish Lesson",
+        "title": "Scrim: Review and Publish Lesson",
         "icon": "$(cloud-upload)"
       },
       {
@@ -99,7 +78,7 @@
       },
       {
         "command": "scrim.fork",
-        "title": "Scrim: Create Workspace Snapshot"
+        "title": "Scrim: Try This Code"
       },
       {
         "command": "scrim.togglePlayPause",
@@ -131,16 +110,6 @@
         "icon": "$(gear)"
       },
       {
-        "command": "scrim.moveLessonUp",
-        "title": "Scrim: Move Lesson Up",
-        "icon": "$(arrow-up)"
-      },
-      {
-        "command": "scrim.moveLessonDown",
-        "title": "Scrim: Move Lesson Down",
-        "icon": "$(arrow-down)"
-      },
-      {
         "command": "scrim.checkChallenge",
         "title": "Scrim: Check Challenge",
         "icon": "$(beaker)"
@@ -163,6 +132,11 @@
         "title": "Scrim: Open Snapshot in Separate Window"
       },
       {
+        "command": "scrim.manageSnapshotTrust",
+        "title": "Scrim: Manage Snapshot Folder Trust",
+        "icon": "$(shield)"
+      },
+      {
         "command": "scrim.completeChallenge",
         "title": "Scrim: Complete Challenge"
       },
@@ -174,124 +148,73 @@
         "command": "scrim.openTeacherWorkspace",
         "title": "Scrim: Open Teacher Lesson Folder",
         "icon": "$(folder-opened)"
+      },
+      {
+        "command": "scrim.home",
+        "title": "Scrim: Open Learning Workspace",
+        "icon": "$(home)"
+      },
+      {
+        "command": "scrim.catalog",
+        "title": "Scrim: Browse Courses",
+        "icon": "$(library)"
+      },
+      {
+        "command": "scrim.returnToLesson",
+        "title": "Scrim: Return to Lesson",
+        "icon": "$(play-circle)"
       }
     ],
     "menus": {
-      "view/title": [
+      "commandPalette": [
         {
           "command": "scrim.newCourse",
-          "when": "view == scrim.myCourses",
-          "group": "navigation"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "scrim.enroll",
-          "when": "view == scrim.catalog && viewItem == course",
-          "group": "inline"
+          "when": "scrim.userRole == teacher"
         },
         {
           "command": "scrim.newLesson",
-          "when": "view == scrim.myCourses && viewItem == course",
-          "group": "inline"
-        },
-        {
-          "command": "scrim.renameCourse",
-          "when": "view == scrim.myCourses && viewItem == course",
-          "group": "1_modification"
-        },
-        {
-          "command": "scrim.editCourseMetadata",
-          "when": "view == scrim.myCourses && viewItem == course",
-          "group": "1_modification"
-        },
-        {
-          "command": "scrim.deleteCourse",
-          "when": "view == scrim.myCourses && viewItem == course",
-          "group": "1_modification"
+          "when": "scrim.userRole == teacher"
         },
         {
           "command": "scrim.startRecording",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "inline"
+          "when": "scrim.userRole == teacher"
         },
-        {
-          "command": "scrim.previewLesson",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "inline"
-        },
-        {
-          "command": "scrim.publishLesson",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "inline"
-        },
-        {
-          "command": "scrim.moveLessonUp",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "inline"
-        },
-        {
-          "command": "scrim.moveLessonDown",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "inline"
-        },
-        {
-          "command": "scrim.renameLesson",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "1_modification"
-        },
-        {
-          "command": "scrim.deleteLesson",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "1_modification"
-        },
-        {
-          "command": "scrim.openTeacherWorkspace",
-          "when": "view == scrim.myCourses && viewItem == lesson",
-          "group": "inline"
-        }
-      ],
-      "editor/title": [
         {
           "command": "scrim.stopRecording",
-          "when": "scrim.isRecording",
-          "group": "navigation"
-        },
-        {
-          "command": "scrim.markChapter",
-          "when": "scrim.isRecording",
-          "group": "navigation"
+          "when": "scrim.userRole == teacher"
         },
         {
           "command": "scrim.addChallenge",
-          "when": "scrim.isRecording",
-          "group": "navigation"
+          "when": "scrim.userRole == teacher"
+        },
+        {
+          "command": "scrim.publishLesson",
+          "when": "scrim.userRole == teacher"
+        },
+        {
+          "command": "scrim.editCourseMetadata",
+          "when": "scrim.userRole == teacher"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "scrim.startRecording",
-        "key": "ctrl+shift+r",
-        "mac": "cmd+shift+r"
-      },
-      {
         "command": "scrim.stopRecording",
-        "key": "ctrl+shift+s",
-        "mac": "cmd+shift+s",
-        "when": "scrim.isRecording"
-      },
-      {
-        "command": "scrim.markChapter",
-        "key": "ctrl+shift+m",
-        "mac": "cmd+shift+m",
+        "key": "ctrl+alt+r s",
+        "mac": "cmd+alt+r s",
         "when": "scrim.isRecording"
       },
       {
         "command": "scrim.addChallenge",
-        "key": "ctrl+shift+c",
-        "mac": "cmd+shift+c",
+        "key": "ctrl+alt+r c",
+        "mac": "cmd+alt+r c",
         "when": "scrim.isRecording"
+      },
+      {
+        "command": "scrim.startRecording",
+        "key": "ctrl+alt+r r",
+        "mac": "cmd+alt+r r",
+        "when": "scrim.userRole == teacher && !scrim.isRecording"
       }
     ],
     "viewsContainers": {
@@ -306,55 +229,12 @@
     "views": {
       "scrim-sidebar": [
         {
-          "id": "scrim.auth",
-          "name": "Scrim",
-          "type": "tree",
-          "when": "!scrim.isLoggedIn"
-        },
-        {
-          "id": "scrim.catalog",
-          "name": "Course Catalog",
-          "type": "tree",
-          "when": "scrim.isLoggedIn && scrim.userRole == student"
-        },
-        {
-          "id": "scrim.myLearning",
-          "name": "My Learning",
-          "type": "tree",
-          "when": "scrim.isLoggedIn && scrim.userRole == student"
-        },
-        {
-          "id": "scrim.myCourses",
-          "name": "My Courses (Teacher)",
-          "type": "tree",
-          "when": "scrim.isLoggedIn && scrim.userRole == teacher"
-        },
-        {
-          "id": "scrim.myForks",
-          "name": "My Workspaces",
-          "type": "tree",
-          "when": "scrim.isLoggedIn && scrim.userRole == student"
-        },
-        {
-          "id": "scrim.myAccount",
-          "name": "My Account",
-          "type": "webview",
-          "when": "scrim.isLoggedIn && (scrim.userRole == student || scrim.userRole == teacher)"
+          "id": "scrim.home",
+          "name": "Scrimba",
+          "type": "webview"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "scrim.auth",
-        "contents": "Welcome to Scrimba! Please use an account to proceed\n\n[Sign Up](command:scrim.register)\n[Login](command:scrim.login)",
-        "when": "!scrim.isLoggedIn"
-      },
-      {
-        "view": "scrim.myCourses",
-        "contents": "No courses yet.\n[Create Your First Course](command:scrim.newCourse)",
-        "when": "scrim.isLoggedIn && scrim.userRole == teacher"
-      }
-    ],
     "configuration": {
       "title": "Scrim",
       "properties": {
@@ -362,6 +242,12 @@
           "type": "string",
           "default": "http://localhost:4000",
           "description": "Backend API URL for Scrim"
+        },
+        "scrim.developmentAuth": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Show the passwordless development account switcher (currently enabled by default). Disable with this setting; the backend always blocks it in production."
         }
       }
     }

@@ -6,12 +6,14 @@ import { ScrimSession } from '../core/ScrimSession';
 import { ScreenCapture } from './ScreenCapture';
 import { EventCapture } from './EventCapture';
 import { ScrimWriter } from './ScrimWriter';
+import { writeJson, readJson } from '../experience/Library';
+import { randomUUID } from 'crypto';
 import { StateHydrator } from '../player/StateHydrator';
 
 /**
  * Recorder orchestrates a complete recording session:
  *   start() → captures audio, webcam, browser screen, and VS Code events
- *   addChapter() / addChallenge() → inserts markers into the event log
+ *   addChallenge() → inserts markers into the event log
  *   stop() → finalizes all streams and writes lesson.scrim + media files
  */
 export class Recorder {
@@ -19,20 +21,18 @@ export class Recorder {
   private eventCapture: EventCapture;
   private session: ScrimSession;
   private lessonDir: string;
-  private statusBar: vscode.StatusBarItem;
-  private ticker: NodeJS.Timeout | undefined;
   private stopping = false;
 
   constructor(session: ScrimSession, lessonDir: string) {
     this.session = session;
     this.lessonDir = lessonDir;
     this.eventCapture = new EventCapture(session, path.join(lessonDir, 'starter'));
-    this.statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   }
 
   private initialFiles: Record<string, string> = {};
 
   public async start(context: vscode.ExtensionContext): Promise<void> {
+    if (this.stopping) throw new Error('Recording setup was cancelled.');
     // Snapshot starter files in memory at the exact moment recording starts
     this.initialFiles = {};
     const starterDir = path.join(this.lessonDir, 'starter');
@@ -61,47 +61,32 @@ export class Recorder {
     };
     
     await readDirRecursive(starterDir, starterDir);
+    if (this.stopping) throw new Error('Recording setup was cancelled.');
 
-    // The browser owns the microphone and camera as well as their previews.
-    // Do not await the picker: code events can be captured while it is open.
-    void this.screenCapture.start(this.lessonDir).catch(error => {
-      if (!this.stopping) vscode.window.showErrorMessage('Browser capture failed: ' + error.message);
-    });
-
-    // Start VS Code event capture
-    this.session.isRecording = true;
-    this.session.recordingStartMs = Date.now(); // absolute time we consider the lesson started
+    this.session.recordingPhase = 'awaiting capture';
+    // Keep code-event capture across the permission handoff. Only the actual
+    // browser start acknowledgement makes the visible session "recording".
+    this.session.recordingCaptureStartMs = 0;
+    this.session.recordingDurationMs = 0;
+    this.session.recordingStartMs = Date.now();
     this.session.recordedEvents = [];
     this.eventCapture.start(context);
-
-    // Status bar ticker
-    this.statusBar.show();
-    this.ticker = setInterval(() => {
-      const elapsed = ScrimSession.formatTime(this.session.recordingElapsedMs);
-      this.statusBar.text = `🔴 REC ${elapsed}`;
-      this.statusBar.tooltip = 'Click to stop recording';
-      this.statusBar.command = 'scrim.stopRecording';
-    }, 1000);
+    const startedAt = await this.screenCapture.start(this.lessonDir);
+    if (this.stopping) throw new Error('Recording setup was cancelled.');
+    this.session.recordingCaptureStartMs = startedAt;
+    this.session.isRecording = true;
+    this.session.recordingPhase = 'recording';
   }
 
-  public addChapter(title: string): void {
-    const t = this.session.recordingElapsedMs;
-    this.session.recordedEvents.push({ t, type: 'chapter', title, description: '' });
-  }
-
-  public addChallenge(id: string, prompt: string, testCmd: string, hint: string = '', allowSkip: boolean = false): void {
-    const t = this.session.recordingElapsedMs;
-    this.session.recordedEvents.push({ t, type: 'challenge', id, prompt, hint, test_cmd: testCmd, time_limit_s: null, allow_skip: allowSkip });
+  public addChallenge(id: string, prompt: string, testCmd: string, hint: string = '', allowSkip: boolean = false, timestampMs?: number, timeLimitS: number = 30): void {
+    const t = (timestampMs ?? this.session.recordingElapsedMs) + (this.session.recordingCaptureStartMs - this.session.recordingStartMs);
+    this.session.recordedEvents.push({ t, type: 'challenge', id, prompt, hint, test_cmd: testCmd, time_limit_s: timeLimitS, allow_skip: allowSkip });
   }
 
   public async stop(): Promise<any> {
-    // Stop ticker
-    if (this.ticker) {
-      clearInterval(this.ticker);
-      this.ticker = undefined;
-    }
-    this.statusBar.text = '🟡 Processing...';
-
+    this.session.recordingDurationMs = this.session.recordingElapsedMs;
+    this.session.isRecording = false;
+    this.session.recordingPhase = 'saving';
     this.stopping = true;
     try {
       // The browser flushes all three recorders before files are finalized.
@@ -144,16 +129,21 @@ export class Recorder {
       events: allEvents,
     });
 
-    this.statusBar.text = '🟢 Done';
-    setTimeout(() => this.statusBar.hide(), 3000);
-
-    if (screenStart) {
-      const webmPath = path.join(this.lessonDir, 'screen.webm');
-      const mp4Path = path.join(this.lessonDir, 'screen.mp4');
-      const { FfmpegConverter } = require('../utils/FfmpegConverter');
-      FfmpegConverter.startBackgroundTranscode(webmPath, mp4Path).catch((e: any) => {
-        console.error('Failed to transcode screen.webm in background:', e);
-      });
+    this.session.recordingPhase = 'processing';
+    const statePath = path.join(this.lessonDir, 'recording-state.json');
+    const previous = await readJson(statePath) ?? {};
+    const state = { ...previous, phase: 'processing', revision: randomUUID(), durationMs: duration,
+      eventCount: allEvents.length, hasAudio: this.screenCapture.hasAudio, hasVideo: this.screenCapture.hasVideo };
+    await writeJson(statePath, state);
+    const { FfmpegConverter } = await import('../utils/FfmpegConverter');
+    try {
+      await FfmpegConverter.startBackgroundTranscode(path.join(this.lessonDir, 'screen.webm'), path.join(this.lessonDir, 'screen.mp4'));
+      this.session.recordingPhase = 'ready';
+      await writeJson(statePath, { ...state, phase: 'ready' });
+    } catch (error: any) {
+      this.session.recordingPhase = 'failed';
+      await writeJson(statePath, { ...state, phase: 'failed', error: 'Media processing failed: ' + error.message });
+      throw error;
     }
 
     return {
@@ -165,7 +155,7 @@ export class Recorder {
   }
 
   public dispose(): void {
-    this.statusBar.dispose();
-    if (this.ticker) { clearInterval(this.ticker); }
+    void this.eventCapture.stop().catch(console.error);
+    if (this.session.recordingPhase === 'awaiting capture') void this.screenCapture.stop().catch(console.error);
   }
 }

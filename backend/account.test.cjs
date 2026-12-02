@@ -56,7 +56,7 @@ function setup(options = {}) {
     },
   };
   const jwt = {
-    verify(token) { if (!/^session-[12]$/.test(token)) throw new Error('Invalid token'); return { sub: token.slice(-1), role: 'stale-role', email: 'stale@example.com' }; },
+    verify(token) { if (!/^session-[12]$/.test(token)) throw new Error('Invalid token'); return { sub: token.slice(-1), role: 'stale-role', email: 'stale@example.com', development: options.developmentSession }; },
     sign(payload) { signed.push(payload); return 'updated-session'; },
   };
   const overrides = {
@@ -69,7 +69,7 @@ function setup(options = {}) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText;
     const module = { exports: {} };
-    vm.runInNewContext('(function(require,module,exports){' + js + '\n})', { Buffer, console, process: { env: { JWT_SECRET: 'secret' } } })(
+    vm.runInNewContext('(function(require,module,exports){' + js + '\n})', { Buffer, console, process: { env: { JWT_SECRET: 'secret', NODE_ENV: options.nodeEnv, SCRIM_DEV_AUTH: options.devAuth } } })(
       name => overrides[name] ?? require(name), module, module.exports);
     return module.exports;
   }
@@ -167,4 +167,14 @@ test('a failed deletion rolls back dependent changes', async () => {
 test('database outages are retryable errors instead of invalid sessions', async () => {
   const s = setup({ unavailable: true });
   assert.equal((await s.request('GET')).status, 503);
+});
+
+test('development sessions are rejected after the flag is disabled or production is enabled', async () => {
+  for (const options of [{ devAuth: 'false' }, { nodeEnv: 'production' }, { devAuth: 'true', nodeEnv: 'production' }]) {
+    const s = setup({ ...options, developmentSession: true });
+    assert.equal((await s.request('GET')).status, 401);
+  }
+  const enabled = setup({ developmentSession: true, nodeEnv: 'development' });
+  assert.equal((await enabled.request('GET')).status, 200);
+  assert.equal((await setup({ nodeEnv: 'production' }).request('GET')).status, 200);
 });

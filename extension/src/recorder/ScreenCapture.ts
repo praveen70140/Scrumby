@@ -26,6 +26,7 @@ export class ScreenCapture {
   private preparing?: Promise<void>;
   private outputDir = '';
   private stopping = false;
+  private disconnected?: ReturnType<typeof setTimeout>;
   public hasAudio = false;
   public hasVideo = false;
 
@@ -67,8 +68,18 @@ export class ScreenCapture {
     } else if (req.method === 'GET' && req.url === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(': connected\n\n');
+      clearTimeout(this.disconnected);
       this.controls.add(res);
-      req.on('close', () => this.controls.delete(res));
+      req.on('close', () => {
+        this.controls.delete(res);
+        if (this.startedAt && !this.captureFinished && !this.stopping && !this.controls.size) {
+          this.disconnected = setTimeout(() => {
+            if (this.controls.size || this.captureFinished || this.stopping) return;
+            this.captureError = new Error('The capture browser disconnected. The previous take is safe; reopen capture setup to try again.');
+            void vscode.commands.executeCommand('scrim.stopRecording');
+          }, 10000);
+        }
+      });
       if (this.stopping) res.write('event: stop\ndata: {}\n\n');
     } else if (req.method === 'POST' && req.url?.startsWith('/chunk/')) {
       const kind = req.url.slice('/chunk/'.length) as MediaKind;
@@ -119,6 +130,7 @@ export class ScreenCapture {
 
   private async finalize(): Promise<void> {
     this.stopping = true;
+    clearTimeout(this.disconnected);
     try {
       await this.preparing;
       if (!this.captureFinished && (this.startedAt || this.controls.size)) {
